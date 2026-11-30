@@ -1,7 +1,20 @@
 const Version = '2026-10-08 22:23:27';
 let config_JSON, 缓存SOCKS5白名单 = null, 调试日志打印 = false;
 let SOCKS5白名单 = ['*tapecontent.net', '*cloudatacdn.com', '*loadshare.org', '*cdn-centaurus.com', 'scholar.google.com'];
-const Pages静态页面 = 'https://edt-pages.github.io', EDT_版本号 = Number(String(Version).replace(/\D+/g, ''));
+const 本仓库Pages兜底地址 = 'https://raw.githubusercontent.com/geekdex/cf-tunnel/main/pages', EDT_版本号 = Number(String(Version).replace(/\D+/g, ''));
+async function 获取本地静态页(env, request, pageName, search = '') {
+	if (env?.ASSETS && typeof env.ASSETS.fetch === 'function') {
+		try {
+			const assetUrl = new URL(`/pages/${pageName}.html${search}`, request.url);
+			const assetRes = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: 'GET' }));
+			if (assetRes && assetRes.ok) return assetRes;
+		} catch (e) {}
+	}
+	const fallbackRes = await fetch(`${本仓库Pages兜底地址}/${pageName}.html`);
+	const headers = new Headers(fallbackRes.headers);
+	headers.set('Content-Type', 'text/html; charset=UTF-8');
+	return new Response(fallbackRes.body, { status: fallbackRes.status, statusText: fallbackRes.statusText, headers });
+}
 ///////////////////////////////////////////////////////全局常量和工具函数///////////////////////////////////////////////
 const WS早期数据最大字节 = 8 * 1024, WS早期数据最大头长度 = Math.ceil(WS早期数据最大字节 * 4 / 3) + 4;
 const 上行合包目标字节 = 20 * 1024, 上行队列最大字节 = 16 * 1024 * 1024, 上行队列最大条目 = 4096;
@@ -406,7 +419,7 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 			return await 处理叉HTTP请求(request, userID, 反代上下文);
 		} else {
 			if (url.protocol === 'http:') return Response.redirect(url.href.replace(`http://${url.hostname}`, `https://${url.hostname}`), 301);
-			if (!管理员密码) return fetch(Pages静态页面 + '/noADMIN').then(r => { const headers = new Headers(r.headers); headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); headers.set('Pragma', 'no-cache'); headers.set('Expires', '0'); return new Response(r.body, { status: 404, statusText: r.statusText, headers }) });
+			if (!管理员密码) return 获取本地静态页(env, request, 'noADMIN').then(r => { const headers = new Headers(r.headers); headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); headers.set('Pragma', 'no-cache'); headers.set('Expires', '0'); return new Response(r.body, { status: 404, statusText: r.statusText, headers }) });
 			if (env.KV && typeof env.KV.get === 'function') {
 				const 区分大小写访问路径 = url.pathname.slice(1);
 				if (区分大小写访问路径 === 加密秘钥 && 加密秘钥 !== '勿动此默认密钥，有需求请自行通过添加变量KEY进行修改') {//快速订阅
@@ -428,7 +441,7 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 							return 响应;
 						}
 					}
-					return fetch(Pages静态页面 + '/login');
+					return 获取本地静态页(env, request, 'login');
 				} else if (访问路径 === 'admin' || 访问路径.startsWith('admin/')) {//验证cookie后响应管理页面
 					const cookies = request.headers.get('Cookie') || '';
 					const authCookie = cookies.split(';').find(c => c.trim().startsWith('auth='))?.split('=')[1];
@@ -651,10 +664,52 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 							dependencyType: '纯 Cloudflare 官方原生直连',
 							securityNote: '0 第三方中间人，无流量劫持或隐私泄露风险'
 						}), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+					} else if (访问路径 === 'admin/commits') {
+						try {
+							const commitsRes = await fetch('https://api.github.com/repos/geekdex/cf-tunnel/commits?sha=main&per_page=30', {
+								headers: {
+									'User-Agent': 'cf-tunnel-worker',
+									'Accept': 'application/vnd.github+json'
+								},
+								cf: { cacheTtl: 300, cacheEverything: true }
+							});
+							if (!commitsRes.ok) {
+								return new Response(JSON.stringify({
+									success: false,
+									error: `GitHub API 返回 HTTP ${commitsRes.status}`
+								}), { status: commitsRes.status, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+							}
+							const rawCommits = await commitsRes.json();
+							const commits = Array.isArray(rawCommits) ? rawCommits.map(item => ({
+								sha: item.sha || '',
+								shortSha: (item.sha || '').slice(0, 7),
+								message: item.commit?.message || '',
+								author: item.commit?.author?.name || item.author?.login || 'Unknown',
+								date: item.commit?.author?.date || '',
+								url: item.html_url || `https://github.com/geekdex/cf-tunnel/commit/${item.sha || ''}`
+							})) : [];
+							return new Response(JSON.stringify({
+								success: true,
+								repo: 'geekdex/cf-tunnel',
+								branch: 'main',
+								commits
+							}), {
+								status: 200,
+								headers: {
+									'Content-Type': 'application/json;charset=utf-8',
+									'Cache-Control': 'no-cache'
+								}
+							});
+						} catch (error) {
+							return new Response(JSON.stringify({
+								success: false,
+								error: error.message || '获取提交日志失败'
+							}), { status: 500, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+						}
 					}
 
 					ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Admin_Login', config_JSON));
-					const adminRes = await fetch(Pages静态页面 + '/admin' + url.search);
+					const adminRes = await 获取本地静态页(env, request, 'admin', url.search);
 					if (adminRes.ok) {
 						let adminHtml = await adminRes.text();
 						const currentToken = 管理员密码;
@@ -1076,7 +1131,7 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 					const authCookie = cookies.split(';').find(c => c.trim().startsWith('auth='))?.split('=')[1];
 					if (authCookie && authCookie == await MD5MD5(UA + 加密秘钥 + 管理员密码)) return fetch(new Request('https://speed.cloudflare.com/locations', { headers: { 'Referer': 'https://speed.cloudflare.com/' } }));
 				} else if (访问路径 === 'robots.txt') return new Response('User-agent: *\nDisallow: /', { status: 200, headers: { 'Content-Type': 'text/plain; charset=UTF-8' } });
-			} else if (!envUUID) return fetch(Pages静态页面 + '/noKV').then(r => { const headers = new Headers(r.headers); headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); headers.set('Pragma', 'no-cache'); headers.set('Expires', '0'); return new Response(r.body, { status: 404, statusText: r.statusText, headers }) });
+			} else if (!envUUID) return 获取本地静态页(env, request, 'noKV').then(r => { const headers = new Headers(r.headers); headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); headers.set('Pragma', 'no-cache'); headers.set('Expires', '0'); return new Response(r.body, { status: 404, statusText: r.statusText, headers }) });
 		}
 
 		let 伪装页URL = env.URL || 'nginx';
