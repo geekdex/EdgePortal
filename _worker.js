@@ -331,17 +331,39 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 		}
 
 		const isClashReq = pathLower.endsWith('.yaml') || pathLower.endsWith('.yml') || pathLower.includes('/clash') || url.searchParams.has('clash') || UA.toLowerCase().includes('clash') || UA.toLowerCase().includes('mihomo') || UA.toLowerCase().includes('stash') || UA.toLowerCase().includes('meta');
+		const isSingBoxReq = url.searchParams.has('sb') || url.searchParams.has('singbox') || url.searchParams.has('sing-box') || UA.toLowerCase().includes('sing-box') || UA.toLowerCase().includes('sfa') || UA.toLowerCase().includes('sfi') || UA.toLowerCase().includes('sfm');
 		const isSubPath = pathLower.startsWith('/sub') || pathLower.startsWith('/clash') || pathLower.startsWith('/b64') || pathLower.startsWith('/nodes') || targetRegion !== null;
 		const isNodesReq = isSubPath || pathLower.endsWith('/nodes') || pathLower.endsWith('/vless') || pathLower.endsWith('/vless.txt') || url.searchParams.has('vless');
 
-		if (isSubPath || isClashReq || isNodesReq) {
+		if ((isSubPath || isClashReq || isNodesReq) && !isSingBoxReq) {
 			if (isAuthorizedSession || hasValidToken || isSecretPath) {
 				const detectedIsp = 识别运营商(request);
+				const toVlessNodes = (entries) => entries.map(entry => {
+					const hashIdx = entry.indexOf('#');
+					const addrPart = (hashIdx >= 0 ? entry.slice(0, hashIdx) : entry).trim();
+					const remarkPart = (hashIdx >= 0 ? entry.slice(hashIdx + 1) : '').trim() || 'EdgeNode';
+					const lastColon = addrPart.lastIndexOf(':');
+					const ip = lastColon > 0 && !addrPart.endsWith(']') ? addrPart.slice(0, lastColon) : addrPart;
+					const port = lastColon > 0 && !addrPart.endsWith(']') ? addrPart.slice(lastColon + 1) : '443';
+					return `vless://${currentUUID}@${ip}:${port}?security=tls&type=ws&host=${currentHost}&fp=chrome&sni=${currentHost}&path=%2F%3Fed%3D2560#${encodeURIComponent(remarkPart)}`;
+				});
+
 				let selectedNodes = [];
-				if (targetRegion) {
+				if (url.searchParams.has('custom')) {
+					const rawAdd = (await env.KV.get('ADD.txt')) || '';
+					const customEntries = rawAdd.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+					if (customEntries.length > 0) {
+						selectedNodes = toVlessNodes(customEntries);
+					} else {
+						const fallback = await 生成随机IP(request, 16, -1);
+						selectedNodes = toVlessNodes(fallback[0] || []);
+					}
+				} else if (targetRegion) {
 					selectedNodes = generateRegionalNodes(targetRegion, detectedIsp, currentHost, currentUUID);
 				} else {
-					selectedNodes = vlessNodes;
+					const ispGenerated = await 生成随机IP(request, 16, -1);
+					selectedNodes = toVlessNodes(ispGenerated[0] || []);
+					if (selectedNodes.length === 0) selectedNodes = vlessNodes;
 				}
 
 				if (isClashReq) {
@@ -612,20 +634,60 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 								console.error('保存配置失败:', error);
 								return new Response(JSON.stringify({ error: '保存配置失败: ' + error.message }), { status: 500, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 							}
-						} else if (区分大小写访问路径 === 'admin/ADD.txt') { // 保存自定义优选IP
+						} else if (区分大小写访问路径 === 'admin/ADD.txt') { // 保存自定义优选IP（独立存储于 ADD.txt，不覆盖默认自动优选）
 							try {
 								const customIPs = await request.text();
-								await env.KV.put('ADD.txt', customIPs);// 保存到 KV
+								const trimmedIPs = customIPs.trim();
+								await env.KV.put('ADD.txt', trimmedIPs);// 保存到 KV
+								const linesCount = trimmedIPs ? trimmedIPs.split(/\r?\n/).filter(l => l.trim() && !l.trim().startsWith('#') && !l.trim().startsWith('//')).length : 0;
 								ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Save_Custom_IPs', config_JSON));
-								return new Response(JSON.stringify({ success: true, message: '自定义IP已保存' }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+								return new Response(JSON.stringify({
+									success: true,
+									message: linesCount > 0 ? `已保存 ${linesCount} 条导入节点（请使用导入专属自适应订阅链接）` : '已清空导入的优选 IP',
+									count: linesCount
+								}), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 							} catch (error) {
 								console.error('保存自定义IP失败:', error);
 								return new Response(JSON.stringify({ error: '保存自定义IP失败: ' + error.message }), { status: 500, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 							}
 						} else return new Response(JSON.stringify({ error: '不支持的POST请求路径' }), { status: 404, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 					} else if (访问路径 === 'admin/config.json') {// 处理 admin/config.json 请求，返回JSON
-						return new Response(JSON.stringify(config_JSON, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } });
+						const ispCode = 识别运营商(request);
+						const generated = await 生成随机IP(request, config_JSON?.优选订阅生成?.本地IP库?.随机数量 || 16, config_JSON?.优选订阅生成?.本地IP库?.指定端口 ?? -1);
+						const preferredPool = generated[0] || [];
+						let customCount = 0;
+						try {
+							const rawAdd = await env.KV.get('ADD.txt') || '';
+							customCount = rawAdd.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//')).length;
+						} catch (e) {}
+						const linkTemplate = config_JSON.LINK;
+						let activeLink = linkTemplate;
+						if (preferredPool.length > 0 && config_JSON.协议类型 !== 'ss' && typeof linkTemplate === 'string') {
+							const firstEntry = preferredPool[0];
+							const hashIdx = firstEntry.indexOf('#');
+							const addrPart = (hashIdx >= 0 ? firstEntry.slice(0, hashIdx) : firstEntry).trim();
+							const remarkPart = (hashIdx >= 0 ? firstEntry.slice(hashIdx + 1) : '').trim() || config_JSON.优选订阅生成.SUBNAME;
+							const lastColon = addrPart.lastIndexOf(':');
+							const serverIp = lastColon > 0 && !addrPart.endsWith(']') ? addrPart.slice(0, lastColon) : addrPart;
+							const serverPort = lastColon > 0 && !addrPart.endsWith(']') ? addrPart.slice(lastColon + 1) : '443';
+							activeLink = linkTemplate
+								.replace(/@[^:]+:\d+\?/, `@${serverIp}:${serverPort}?`)
+								.replace(/#.*$/, `#${encodeURIComponent(remarkPart)}`);
+						}
+						const responseConfig = {
+							...config_JSON,
+							LINK_TEMPLATE: linkTemplate,
+							LINK: activeLink,
+							ISP_CODE: ispCode,
+							PREFERRED_POOL: preferredPool.slice(0, 50),
+							CUSTOM_COUNT: customCount
+						};
+						return new Response(JSON.stringify(responseConfig, null, 2), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 					} else if (区分大小写访问路径 === 'admin/ADD.txt') {// 处理 admin/ADD.txt 请求，返回本地优选IP
+						if (url.searchParams.get('raw') === '1') {
+							const rawIPs = await env.KV.get('ADD.txt') || '';
+							return new Response(rawIPs, { status: 200, headers: { 'Content-Type': 'text/plain;charset=utf-8', 'Cache-Control': 'no-store' } });
+						}
 						let 本地优选IP = await env.KV.get('ADD.txt') || 'null';
 						if (本地优选IP == 'null') 本地优选IP = (await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口))[1];
 						return new Response(本地优选IP, { status: 200, headers: { 'Content-Type': 'text/plain;charset=utf-8', 'asn': request.cf.asn } });
@@ -711,228 +773,7 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 					ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Admin_Login', config_JSON));
 					const adminRes = await 获取本地静态页(env, request, 'admin', url.search);
 					if (adminRes.ok) {
-						let adminHtml = await adminRes.text();
-						const currentToken = 管理员密码;
-						const regionalModuleHtml = `
-			<!-- 模块: 分地区优选订阅链接 -->
-			<div class="module" id="regionalSubscriptionsModule">
-				<div class="module-title" onclick="toggleModule(this)" style="cursor:pointer;">
-					<span>🌍 各地区专属优选订阅 (智能测速 / 运营商自适应)</span>
-					<svg class="collapse-icon" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z" /></svg>
-				</div>
-				<div class="module-content" style="display:block;">
-					<div style="font-size:12px;color:var(--text-secondary,#666);margin-bottom:12px;line-height:1.6;">
-						⚡ 每个地区包含 8 个测速节点，提供 Clash、Base64 与 通用/VLESS 3 种订阅链接。拉取订阅时将根据客户端运营商（电信/联通/移动）自动下发最佳入口 IP。
-					</div>
-
-					<!-- 一键健康度与依赖检测卡片 -->
-					<div style="background:var(--card-bg,#f8f9fa);border:1px solid var(--border-color,#e2e8f0);border-radius:8px;padding:12px;margin-bottom:16px;">
-						<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-							<div>
-								<div style="font-size:13px;font-weight:600;color:#1a202c;">🔍 节点链路与出口健康度一键检测</div>
-								<div style="font-size:11px;color:#718096;margin-top:2px;">实时检测您的访客网络、官方出站 IP、物理机房与第三方依赖状态</div>
-							</div>
-							<button type="button" class="btn btn-primary" id="btnCheckStatus" onclick="runDiagnostics()" style="padding:6px 14px;font-size:12px;background:#1a73e8;color:#fff;border:none;border-radius:4px;cursor:pointer;">⚡ 一键检测</button>
-						</div>
-						<div id="diagnosticsResult" style="display:none;margin-top:12px;font-size:12px;line-height:1.8;padding:12px;background:#fff;border-radius:6px;border:1px solid #e2e8f0;"></div>
-					</div>
-
-					<!-- 中国香港 -->
-					<div class="form-group" style="margin-bottom:16px;">
-						<label style="font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-							<span>🇭🇰 中国香港优选 (HK)</span>
-							<span style="font-size:11px;font-weight:normal;padding:2px 6px;border-radius:4px;background:#e6f4ea;color:#137333;">🟢 依赖: 纯 CF 官方原生直连 (0 第三方)</span>
-						</label>
-						<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regHkClash" title="中国香港 Clash 订阅" readonly value="https://${currentHost}/clash/hk.yaml?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regHkClash')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regHkClash')">复制 Clash</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regHkB64" title="中国香港 Base64 订阅" readonly value="https://${currentHost}/sub/hk?token=${currentToken}&b64">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regHkB64')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regHkB64')">复制 Base64</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regHkSub" title="中国香港 通用/VLESS 订阅" readonly value="https://${currentHost}/sub/hk?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regHkSub')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regHkSub')">复制 通用</button>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- 新加坡 -->
-					<div class="form-group" style="margin-bottom:16px;">
-						<label style="font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-							<span>🇸🇬 新加坡优选 (SG)</span>
-							<span style="font-size:11px;font-weight:normal;padding:2px 6px;border-radius:4px;background:#e6f4ea;color:#137333;">🟢 依赖: 纯 CF 官方原生直连 (0 第三方)</span>
-						</label>
-						<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regSgClash" title="新加坡 Clash 订阅" readonly value="https://${currentHost}/clash/sg.yaml?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regSgClash')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regSgClash')">复制 Clash</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regSgB64" title="新加坡 Base64 订阅" readonly value="https://${currentHost}/sub/sg?token=${currentToken}&b64">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regSgB64')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regSgB64')">复制 Base64</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regSgSub" title="新加坡 通用/VLESS 订阅" readonly value="https://${currentHost}/sub/sg?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regSgSub')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regSgSub')">复制 通用</button>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- 日本 -->
-					<div class="form-group" style="margin-bottom:16px;">
-						<label style="font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-							<span>🇯🇵 日本优选 (JP)</span>
-							<span style="font-size:11px;font-weight:normal;padding:2px 6px;border-radius:4px;background:#e6f4ea;color:#137333;">🟢 依赖: 纯 CF 官方原生直连 (0 第三方)</span>
-						</label>
-						<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regJpClash" title="日本 Clash 订阅" readonly value="https://${currentHost}/clash/jp.yaml?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regJpClash')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regJpClash')">复制 Clash</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regJpB64" title="日本 Base64 订阅" readonly value="https://${currentHost}/sub/jp?token=${currentToken}&b64">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regJpB64')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regJpB64')">复制 Base64</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regJpSub" title="日本 通用/VLESS 订阅" readonly value="https://${currentHost}/sub/jp?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regJpSub')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regJpSub')">复制 通用</button>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- 中国台湾 -->
-					<div class="form-group" style="margin-bottom:16px;">
-						<label style="font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-							<span>🇨🇳 中国台湾优选 (TW)</span>
-							<span style="font-size:11px;font-weight:normal;padding:2px 6px;border-radius:4px;background:#e6f4ea;color:#137333;">🟢 依赖: 纯 CF 官方原生直连 (0 第三方)</span>
-						</label>
-						<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regTwClash" title="中国台湾 Clash 订阅" readonly value="https://${currentHost}/clash/tw.yaml?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regTwClash')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regTwClash')">复制 Clash</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regTwB64" title="中国台湾 Base64 订阅" readonly value="https://${currentHost}/sub/tw?token=${currentToken}&b64">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regTwB64')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regTwB64')">复制 Base64</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regTwSub" title="中国台湾 通用/VLESS 订阅" readonly value="https://${currentHost}/sub/tw?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regTwSub')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regTwSub')">复制 通用</button>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- 美国 -->
-					<div class="form-group" style="margin-bottom:16px;">
-						<label style="font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-							<span>🇺🇸 美国优选 (US)</span>
-							<span style="font-size:11px;font-weight:normal;padding:2px 6px;border-radius:4px;background:#e6f4ea;color:#137333;">🟢 依赖: 纯 CF 官方原生直连 (0 第三方)</span>
-						</label>
-						<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regUsClash" title="美国 Clash 订阅" readonly value="https://${currentHost}/clash/us.yaml?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regUsClash')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regUsClash')">复制 Clash</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regUsB64" title="美国 Base64 订阅" readonly value="https://${currentHost}/sub/us?token=${currentToken}&b64">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regUsB64')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regUsB64')">复制 Base64</button>
-								</div>
-							</div>
-							<div class="input-wrapper subscription-link-wrapper">
-								<input type="text" id="regUsSub" title="美国 通用/VLESS 订阅" readonly value="https://${currentHost}/sub/us?token=${currentToken}">
-								<div class="btn-container">
-									<button type="button" class="btn btn-qrcode" onclick="showQRCode('regUsSub')">📱二维码</button>
-									<button type="button" class="btn btn-primary" onclick="copySubscription('regUsSub')">复制 通用</button>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<script>
-					async function runDiagnostics() {
-						const btn = document.getElementById('btnCheckStatus');
-						const box = document.getElementById('diagnosticsResult');
-						if (!btn || !box) return;
-						btn.disabled = true;
-						btn.textContent = '⏳ 检测中...';
-						box.style.display = 'block';
-						box.innerHTML = '<span style="color:#718096;">正在探测 Cloudflare 官方边缘与真实出站状态...</span>';
-						try {
-							const res = await fetch('/admin/check-status');
-							const data = await res.json();
-							if (data.success) {
-								box.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">' +
-									'<div><strong>🖥️ 访客网络:</strong> <span style="color:#1a73e8;">' + data.clientIsp + '</span> (ASN ' + data.clientAsn + ')</div>' +
-									'<div><strong>⏱️ 官方直连延迟:</strong> <span style="color:#137333;font-weight:600;">' + data.latency + ' ms</span></div>' +
-									'<div><strong>🌐 真实出口 IP:</strong> <code style="background:#f1f3f4;padding:2px 4px;border-radius:3px;">' + data.egressIP + '</code></div>' +
-									'<div><strong>📍 物理机房归属:</strong> ' + data.egressColo + ' (' + data.egressCountry + ')</div>' +
-								'</div>' +
-								'<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e0;color:#137333;font-weight:600;">' +
-									'🛡️ 第三方依赖检测: <span style="background:#e6f4ea;padding:2px 8px;border-radius:4px;">' + data.dependencyType + ' · ' + data.securityNote + '</span>' +
-								'</div>';
-							} else {
-								box.innerHTML = '<span style="color:#d93025;">❌ 检测失败: ' + (data.error || '未知错误') + '</span>';
-							}
-						} catch(err) {
-							box.innerHTML = '<span style="color:#d93025;">❌ 检测异常: ' + err.message + '</span>';
-						} finally {
-							btn.disabled = false;
-							btn.textContent = '⚡ 重新检测';
-						}
-					}
-					</script>
-				</div>
-			</div>
-`;
-						if (adminHtml.includes('<!-- 模块2: 编辑订阅生成 -->')) {
-							adminHtml = adminHtml.replace('<!-- 模块2: 编辑订阅生成 -->', regionalModuleHtml + '\n\t\t\t<!-- 模块2: 编辑订阅生成 -->');
-						} else if (adminHtml.includes('id="preferredSubscriptionModule"')) {
-							adminHtml = adminHtml.replace(/<div[^>]*id="preferredSubscriptionModule"[^>]*>/, regionalModuleHtml + '\n\t\t\t$&');
-						}
+						const adminHtml = await adminRes.text();
 						const headers = new Headers(adminRes.headers);
 						headers.set('content-type', 'text/html;charset=utf-8');
 						headers.delete('content-length');
@@ -979,11 +820,11 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 							let 完整优选IP = [], 其他节点LINK = '', 反代IP池 = [];
 
 							if (!url.searchParams.has('sub') && config_JSON.优选订阅生成.local) { // 本地生成订阅
-								const 完整优选列表 = config_JSON.优选订阅生成.本地IP库.随机IP ? (
-									await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口)
-								)[0] : await env.KV.get('ADD.txt') ? await 整理成数组(await env.KV.get('ADD.txt')) : (
-									await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口)
-								)[0];
+								const isCustomSub = url.searchParams.has('custom');
+								const rawAddTxt = isCustomSub ? await env.KV.get('ADD.txt') : null;
+								const 完整优选列表 = (isCustomSub && rawAddTxt && rawAddTxt.trim())
+									? await 整理成数组(rawAddTxt)
+									: (await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口))[0];
 								const 优选API = [], 优选IP = [], 其他节点 = [];
 								for (const 元素 of 完整优选列表) {
 									if (元素.toLowerCase().startsWith('sub://')) {
@@ -6262,7 +6103,7 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 				指定端口: -1,
 			},
 			SUB: null,
-			SUBNAME: "edge" + "tunnel",
+			SUBNAME: "EdgeNode",
 			SUBUpdateTime: 3, // 订阅更新时间（小时）
 			TOKEN: await MD5MD5(hostname + userID),
 		},
@@ -6518,6 +6359,74 @@ function 识别运营商(request) {
 	return 命中运营商 || ASN运营商映射[String(cf?.asn || '')] || 'cf';
 }
 
+// 内置按运营商精选 Cloudflare 节点（零第三方依赖）
+const CF_ISP_FRONTENDS = {
+	cmcc: [
+		{ ip: "104.16.218.168", port: 2053 },
+		{ ip: "172.67.156.244", port: 2083 },
+		{ ip: "172.64.32.1",    port: 443 },
+		{ ip: "104.17.54.16",   port: 443 },
+		{ ip: "172.66.208.174", port: 2053 },
+		{ ip: "104.19.2.28",    port: 2096 },
+		{ ip: "104.17.209.107", port: 2096 },
+		{ ip: "162.159.39.93",  port: 8443 }
+	],
+	ct: [
+		{ ip: "104.19.2.28",    port: 2096 },
+		{ ip: "104.17.209.107", port: 2096 },
+		{ ip: "162.159.39.93",  port: 8443 },
+		{ ip: "198.41.208.186", port: 2087 },
+		{ ip: "104.16.205.101", port: 2053 },
+		{ ip: "172.64.156.6",   port: 2083 },
+		{ ip: "104.16.218.168", port: 2053 },
+		{ ip: "172.67.156.244", port: 2083 }
+	],
+	cu: [
+		{ ip: "104.17.54.16",   port: 443 },
+		{ ip: "172.67.156.244", port: 2083 },
+		{ ip: "104.16.218.168", port: 2053 },
+		{ ip: "104.19.2.28",    port: 2096 },
+		{ ip: "172.64.32.1",    port: 443 },
+		{ ip: "172.66.208.174", port: 2053 },
+		{ ip: "104.17.209.107", port: 2096 },
+		{ ip: "198.41.208.186", port: 2087 }
+	],
+	cf: [
+		{ ip: "104.16.218.168", port: 2053 },
+		{ ip: "172.67.156.244", port: 2083 },
+		{ ip: "172.64.32.1",    port: 443 },
+		{ ip: "172.64.156.6",   port: 2083 },
+		{ ip: "104.19.2.28",    port: 2096 },
+		{ ip: "172.66.208.174", port: 2053 },
+		{ ip: "104.17.54.16",   port: 443 },
+		{ ip: "104.17.209.107", port: 2096 }
+	]
+};
+
+// Cloudflare 官方 IPv4 CIDR 兜底列表（来自 https://www.cloudflare.com/ips-v4）
+const CF_OFFICIAL_CIDRS = [
+	'173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+	'141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+	'197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+	'104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22'
+];
+
+async function 获取官方CloudflareCIDR() {
+	try {
+		const res = await fetch('https://www.cloudflare.com/ips-v4', {
+			cf: { cacheTtl: 86400, cacheEverything: true }
+		});
+		if (res.ok) {
+			const list = (await res.text())
+				.split(/\r?\n/)
+				.map(line => line.trim())
+				.filter(line => /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(line));
+			if (list.length > 0) return list;
+		}
+	} catch (e) {}
+	return CF_OFFICIAL_CIDRS;
+}
+
 async function 生成随机IP(request, count = 16, 指定端口 = -1) {
 	const url = new URL(request.url);
 	const 查询参数运营商 = String(url.searchParams.get('cnIspCode') || '').toLowerCase();
@@ -6528,27 +6437,48 @@ async function 生成随机IP(request, count = 16, 指定端口 = -1) {
 		ct: 'CF电信优选',
 		cf: 'CF官方优选',
 	};
-	const cidr_url = 运营商文件标识 === 'cf' ? `https://raw.githubusercontent.com/${特征码字典[1]}/${特征码字典[1]}/main/CF-CIDR.txt` : `https://raw.githubusercontent.com/${特征码字典[1]}/${特征码字典[1]}/main/CF-CIDR/${运营商文件标识}.txt`;
 	const cfname = 运营商名称映射[运营商文件标识] || 'CF官方优选';
 	const cfport = [443, 2053, 2083, 2087, 2096, 8443];
-	let cidrList = [];
-	try { const res = await fetch(cidr_url); cidrList = res.ok ? await 整理成数组(await res.text()) : ['104.16.0.0/13'] } catch { cidrList = ['104.16.0.0/13'] }
 
-	const generateRandomIPFromCIDR = (cidr) => {
-		const [baseIP, prefixLength] = cidr.split('/'), prefix = parseInt(prefixLength), hostBits = 32 - prefix;
-		const ipInt = baseIP.split('.').reduce((a, p, i) => a | (parseInt(p) << (24 - i * 8)), 0);
-		const randomOffset = Math.floor(Math.random() * Math.pow(2, hostBits));
-		const mask = (0xFFFFFFFF << hostBits) >>> 0, randomIP = (((ipInt & mask) >>> 0) + randomOffset) >>> 0;
-		return [(randomIP >>> 24) & 0xFF, (randomIP >>> 16) & 0xFF, (randomIP >>> 8) & 0xFF, randomIP & 0xFF].join('.');
-	};
-	const randomIPs = Array.from({ length: count }, (_, index) => {
-		const ip = generateRandomIPFromCIDR(cidrList[Math.floor(Math.random() * cidrList.length)]);
-		const 目标端口 = 指定端口 === -1
-			? cfport[Math.floor(Math.random() * cfport.length)]
-			: 指定端口;
-		return `${ip}:${目标端口}#${cfname}${index + 1}`;
-	});
-	return [randomIPs, randomIPs.join('\n')];
+	// 1. 优先使用内置的按运营商精选节点（零第三方依赖）
+	const ispPresets = CF_ISP_FRONTENDS[运营商文件标识] || CF_ISP_FRONTENDS.cf || [];
+	const selectedIPs = [];
+	const seen = new Set();
+
+	for (let i = 0; i < ispPresets.length && selectedIPs.length < count; i++) {
+		const item = ispPresets[i];
+		const port = 指定端口 === -1 ? item.port : 指定端口;
+		const key = `${item.ip}:${port}`;
+		if (!seen.has(key)) {
+			seen.add(key);
+			selectedIPs.push(`${key}#${cfname}${selectedIPs.length + 1}`);
+		}
+	}
+
+	// 2. 若数量不足，从 Cloudflare 官方 ips-v4（或内置官方 CIDR）随机补充
+	if (selectedIPs.length < count) {
+		const cidrList = await 获取官方CloudflareCIDR();
+		const generateRandomIPFromCIDR = (cidr) => {
+			const [baseIP, prefixLength] = cidr.split('/'), prefix = parseInt(prefixLength, 10), hostBits = 32 - prefix;
+			const ipInt = baseIP.split('.').reduce((a, p, i) => a | (parseInt(p, 10) << (24 - i * 8)), 0);
+			const randomOffset = Math.floor(Math.random() * Math.pow(2, hostBits));
+			const mask = (0xFFFFFFFF << hostBits) >>> 0, randomIP = (((ipInt & mask) >>> 0) + randomOffset) >>> 0;
+			return [(randomIP >>> 24) & 0xFF, (randomIP >>> 16) & 0xFF, (randomIP >>> 8) & 0xFF, randomIP & 0xFF].join('.');
+		};
+		let guard = 0;
+		while (selectedIPs.length < count && guard < count * 4) {
+			guard++;
+			const ip = generateRandomIPFromCIDR(cidrList[Math.floor(Math.random() * cidrList.length)]);
+			const port = 指定端口 === -1 ? cfport[Math.floor(Math.random() * cfport.length)] : 指定端口;
+			const key = `${ip}:${port}`;
+			if (!seen.has(key)) {
+				seen.add(key);
+				selectedIPs.push(`${key}#${cfname}${selectedIPs.length + 1}`);
+			}
+		}
+	}
+
+	return [selectedIPs, selectedIPs.join('\n')];
 }
 
 async function 整理成数组(内容) {

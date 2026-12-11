@@ -1,6 +1,7 @@
 # 忽略个人配置与私密文件
 .env
 .env.*
+wrangler.toml
 .wrangler/
 *.log
 deploy.js
