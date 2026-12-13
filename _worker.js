@@ -32,6 +32,104 @@ export default {
 	async fetch(request, env, ctx) {
 		let 请求URL文本 = request.url.replace(/%5[Cc]/g, '').replace(/\\/g, '');
 
+function disambiguateVlessNodeNames(lines) {
+  if (!Array.isArray(lines) || lines.length <= 1) return lines;
+
+  const parsed = lines.map((line) => {
+    if (typeof line !== 'string' || !line.startsWith('vless://')) {
+      return { line, isVless: false };
+    }
+    try {
+      const u = new URL(line);
+      const hashIdx = line.indexOf('#');
+      const baseWithoutHash = hashIdx >= 0 ? line.slice(0, hashIdx) : line;
+      const server = (u.hostname || '').replace(/^\[|\]$/g, '');
+      const port = u.port || '443';
+      const rawName = u.hash ? u.hash.slice(1) : '';
+      let name = server || 'EdgeNode';
+      if (rawName) {
+        try { name = decodeURIComponent(rawName); } catch (_) { name = rawName; }
+      }
+      return { line, isVless: true, baseWithoutHash, server, port, name };
+    } catch (_) {
+      return { line, isVless: false };
+    }
+  });
+
+  const groups = new Map();
+  for (let i = 0; i < parsed.length; i++) {
+    const item = parsed[i];
+    if (!item.isVless) continue;
+    let list = groups.get(item.name);
+    if (!list) {
+      list = [];
+      groups.set(item.name, list);
+    }
+    list.push(i);
+  }
+
+  let hasDuplicates = false;
+  for (const indices of groups.values()) {
+    if (indices.length > 1) {
+      hasDuplicates = true;
+      break;
+    }
+  }
+  if (!hasDuplicates) return lines;
+
+  const usedNames = new Set();
+  const groupIncludePort = new Map();
+  for (const [name, indices] of groups.entries()) {
+    if (indices.length === 1) {
+      usedNames.add(name);
+    } else {
+      const seenServers = new Set();
+      let dupServer = false;
+      for (const idx of indices) {
+        const srv = parsed[idx].server.toLowerCase();
+        if (srv && seenServers.has(srv)) {
+          dupServer = true;
+          break;
+        }
+        if (srv) seenServers.add(srv);
+      }
+      groupIncludePort.set(name, dupServer);
+    }
+  }
+
+  const fallbackSeq = new Map();
+  return parsed.map((item) => {
+    if (!item.isVless) return item.line;
+    const indices = groups.get(item.name);
+    if (!indices || indices.length <= 1) return item.line;
+
+    const includePort = groupIncludePort.get(item.name) === true;
+    const srv = item.server;
+    let baseCandidate;
+    if (srv) {
+      const ep = includePort
+        ? (srv.includes(':') ? `[${srv}]:${item.port}` : `${srv}:${item.port}`)
+        : srv;
+      baseCandidate = `${item.name} [${ep}]`;
+    } else {
+      const seq = (fallbackSeq.get(item.name) || 0) + 1;
+      fallbackSeq.set(item.name, seq);
+      baseCandidate = `${item.name} #${seq}`;
+    }
+
+    let candidate = baseCandidate;
+    if (usedNames.has(candidate)) {
+      let suffix = 2;
+      while (usedNames.has(`${baseCandidate} #${suffix}`)) {
+        suffix++;
+      }
+      candidate = `${baseCandidate} #${suffix}`;
+    }
+    usedNames.add(candidate);
+    return `${item.baseWithoutHash}#${encodeURIComponent(candidate)}`;
+  });
+}
+
 function generateClashYAML(vlessLines) {
   const proxies = [];
   const proxyNames = [];
@@ -365,6 +463,7 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 					selectedNodes = toVlessNodes(ispGenerated[0] || []);
 					if (selectedNodes.length === 0) selectedNodes = vlessNodes;
 				}
+				selectedNodes = disambiguateVlessNodeNames(selectedNodes);
 
 				if (isClashReq) {
 					const yaml = generateClashYAML(selectedNodes);
@@ -949,12 +1048,14 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 								});
 						}
 
+						const normalizedLines = disambiguateVlessNodeNames(
+							订阅内容.split(String.fromCharCode(10)).filter(Boolean)
+						);
 						// Always generate native Clash YAML unless explicitly requesting b64
 						if (url.searchParams.has("b64") || url.searchParams.has("base64")) {
-							订阅内容 = btoa(订阅内容);
+							订阅内容 = btoa(normalizedLines.join('\n'));
 						} else {
-							const vlessNodes = 订阅内容.split(String.fromCharCode(10)).filter(Boolean);
-							订阅内容 = generateClashYAML(vlessNodes);
+							订阅内容 = generateClashYAML(normalizedLines);
 							responseHeaders["content-type"] = "application/x-yaml; charset=utf-8";
 						}
 
