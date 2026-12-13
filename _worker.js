@@ -1,7 +1,7 @@
 const Version = '2026-10-08 22:23:27';
 let config_JSON, 缓存SOCKS5白名单 = null, 调试日志打印 = false;
 let SOCKS5白名单 = ['*tapecontent.net', '*cloudatacdn.com', '*loadshare.org', '*cdn-centaurus.com', 'scholar.google.com'];
-const 本仓库Pages兜底地址 = 'https://raw.githubusercontent.com/geekdex/cf-tunnel/main/pages', EDT_版本号 = Number(String(Version).replace(/\D+/g, ''));
+const 本仓库Pages兜底地址 = 'https://raw.githubusercontent.com/geekdex/EdgePortal/main/pages', EDT_版本号 = Number(String(Version).replace(/\D+/g, ''));
 async function 获取本地静态页(env, request, pageName, search = '') {
 	if (env?.ASSETS && typeof env.ASSETS.fetch === 'function') {
 		try {
@@ -827,7 +827,7 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 						}), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 					} else if (访问路径 === 'admin/commits') {
 						try {
-							const commitsRes = await fetch('https://api.github.com/repos/geekdex/cf-tunnel/commits?sha=main&per_page=30', {
+							const commitsRes = await fetch('https://api.github.com/repos/geekdex/EdgePortal/commits?sha=main&per_page=30', {
 								headers: {
 									'User-Agent': 'cf-tunnel-worker',
 									'Accept': 'application/vnd.github+json'
@@ -847,11 +847,11 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 								message: item.commit?.message || '',
 								author: item.commit?.author?.name || item.author?.login || 'Unknown',
 								date: item.commit?.author?.date || '',
-								url: item.html_url || `https://github.com/geekdex/cf-tunnel/commit/${item.sha || ''}`
+								url: item.html_url || `https://github.com/geekdex/EdgePortal/commit/${item.sha || ''}`
 							})) : [];
 							return new Response(JSON.stringify({
 								success: true,
-								repo: 'geekdex/cf-tunnel',
+								repo: 'geekdex/EdgePortal',
 								branch: 'main',
 								commits
 							}), {
@@ -6460,78 +6460,64 @@ function 识别运营商(request) {
 	return 命中运营商 || ASN运营商映射[String(cf?.asn || '')] || 'cf';
 }
 
-// 内置按运营商精选 Cloudflare 节点（零第三方依赖）
+// 内置按运营商精选 Cloudflare 主力客户端接入 Anycast 443 节点（仅使用 104.16-27 / 172.64-67 接入段）
 const CF_ISP_FRONTENDS = {
 	cmcc: [
-		{ ip: "104.16.218.168", port: 2053 },
-		{ ip: "172.67.156.244", port: 2083 },
+		{ ip: "104.16.218.168", port: 443 },
+		{ ip: "172.67.156.244", port: 443 },
 		{ ip: "172.64.32.1",    port: 443 },
 		{ ip: "104.17.54.16",   port: 443 },
-		{ ip: "172.66.208.174", port: 2053 },
-		{ ip: "104.19.2.28",    port: 2096 },
-		{ ip: "104.17.209.107", port: 2096 },
-		{ ip: "162.159.39.93",  port: 8443 }
+		{ ip: "172.66.208.174", port: 443 },
+		{ ip: "104.19.2.28",    port: 443 },
+		{ ip: "104.17.209.107", port: 443 },
+		{ ip: "104.18.32.47",   port: 443 }
 	],
 	ct: [
-		{ ip: "104.19.2.28",    port: 2096 },
-		{ ip: "104.17.209.107", port: 2096 },
-		{ ip: "162.159.39.93",  port: 8443 },
-		{ ip: "198.41.208.186", port: 2087 },
-		{ ip: "104.16.205.101", port: 2053 },
-		{ ip: "172.64.156.6",   port: 2083 },
-		{ ip: "104.16.218.168", port: 2053 },
-		{ ip: "172.67.156.244", port: 2083 }
+		{ ip: "104.17.54.16",   port: 443 },
+		{ ip: "104.16.218.168", port: 443 },
+		{ ip: "172.67.156.244", port: 443 },
+		{ ip: "104.16.205.101", port: 443 },
+		{ ip: "104.19.2.28",    port: 443 },
+		{ ip: "104.17.209.107", port: 443 },
+		{ ip: "172.64.156.6",   port: 443 },
+		{ ip: "104.18.32.47",   port: 443 }
 	],
 	cu: [
 		{ ip: "104.17.54.16",   port: 443 },
-		{ ip: "172.67.156.244", port: 2083 },
-		{ ip: "104.16.218.168", port: 2053 },
-		{ ip: "104.19.2.28",    port: 2096 },
+		{ ip: "172.67.156.244", port: 443 },
+		{ ip: "104.16.218.168", port: 443 },
+		{ ip: "104.19.2.28",    port: 443 },
 		{ ip: "172.64.32.1",    port: 443 },
-		{ ip: "172.66.208.174", port: 2053 },
-		{ ip: "104.17.209.107", port: 2096 },
-		{ ip: "198.41.208.186", port: 2087 }
+		{ ip: "172.66.208.174", port: 443 },
+		{ ip: "104.17.209.107", port: 443 },
+		{ ip: "104.18.32.47",   port: 443 }
 	],
 	cf: [
-		{ ip: "104.16.218.168", port: 2053 },
-		{ ip: "172.67.156.244", port: 2083 },
+		{ ip: "104.16.218.168", port: 443 },
+		{ ip: "172.67.156.244", port: 443 },
 		{ ip: "172.64.32.1",    port: 443 },
-		{ ip: "172.64.156.6",   port: 2083 },
-		{ ip: "104.19.2.28",    port: 2096 },
-		{ ip: "172.66.208.174", port: 2053 },
+		{ ip: "172.64.156.6",   port: 443 },
+		{ ip: "104.19.2.28",    port: 443 },
+		{ ip: "172.66.208.174", port: 443 },
 		{ ip: "104.17.54.16",   port: 443 },
-		{ ip: "104.17.209.107", port: 2096 }
+		{ ip: "104.18.32.47",   port: 443 }
 	]
 };
 
-// Cloudflare 官方 IPv4 CIDR 兜底列表（来自 https://www.cloudflare.com/ips-v4）
-const CF_OFFICIAL_CIDRS = [
-	'173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
-	'141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
-	'197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
-	'104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22'
+// Cloudflare 官方面向客户端接入的主力 Anycast IPv4 CIDR
+// 刻意剔除 172.68.0.0/14（回源段）、162.158.0.0/15（回源/1034受限段）及 198.41.128.0/17 等非稳定接入段
+const CF_CORE_CIDRS = [
+	'104.16.0.0/13',
+	'104.24.0.0/14',
+	'172.64.0.0/14'
 ];
 
 async function 获取官方CloudflareCIDR() {
-	try {
-		const res = await fetch('https://www.cloudflare.com/ips-v4', {
-			cf: { cacheTtl: 86400, cacheEverything: true }
-		});
-		if (res.ok) {
-			const list = (await res.text())
-				.split(/\r?\n/)
-				.map(line => line.trim())
-				.filter(line => /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(line));
-			if (list.length > 0) return list;
-		}
-	} catch (e) {}
-	return CF_OFFICIAL_CIDRS;
+	return CF_CORE_CIDRS;
 }
 
 async function 生成随机IP(request, count = 16, 指定端口 = -1) {
-	const url = new URL(request.url);
-	const 查询参数运营商 = String(url.searchParams.get('cnIspCode') || '').toLowerCase();
-	const 运营商文件标识 = ['ct', 'cu', 'cmcc', 'cf'].includes(查询参数运营商) ? 查询参数运营商 : 识别运营商(request);
+	const 运营商文件标识 = 识别运营商(request);
 	const 运营商名称映射 = {
 		cmcc: 'CF移动优选',
 		cu: 'CF联通优选',
@@ -6539,9 +6525,8 @@ async function 生成随机IP(request, count = 16, 指定端口 = -1) {
 		cf: 'CF官方优选',
 	};
 	const cfname = 运营商名称映射[运营商文件标识] || 'CF官方优选';
-	const cfport = [443, 2053, 2083, 2087, 2096, 8443];
 
-	// 1. 优先使用内置的按运营商精选节点（零第三方依赖）
+	// 1. 优先使用内置的按运营商精选 443 节点（零第三方依赖）
 	const ispPresets = CF_ISP_FRONTENDS[运营商文件标识] || CF_ISP_FRONTENDS.cf || [];
 	const selectedIPs = [];
 	const seen = new Set();
@@ -6556,21 +6541,31 @@ async function 生成随机IP(request, count = 16, 指定端口 = -1) {
 		}
 	}
 
-	// 2. 若数量不足，从 Cloudflare 官方 ips-v4（或内置官方 CIDR）随机补充
+	// 2. 若数量不足，从 Cloudflare 核心主力 Anycast 段随机补充（排除 .0/.255 边界地址，默认 443 端口）
 	if (selectedIPs.length < count) {
 		const cidrList = await 获取官方CloudflareCIDR();
 		const generateRandomIPFromCIDR = (cidr) => {
 			const [baseIP, prefixLength] = cidr.split('/'), prefix = parseInt(prefixLength, 10), hostBits = 32 - prefix;
 			const ipInt = baseIP.split('.').reduce((a, p, i) => a | (parseInt(p, 10) << (24 - i * 8)), 0);
-			const randomOffset = Math.floor(Math.random() * Math.pow(2, hostBits));
-			const mask = (0xFFFFFFFF << hostBits) >>> 0, randomIP = (((ipInt & mask) >>> 0) + randomOffset) >>> 0;
-			return [(randomIP >>> 24) & 0xFF, (randomIP >>> 16) & 0xFF, (randomIP >>> 8) & 0xFF, randomIP & 0xFF].join('.');
+			const totalHosts = Math.pow(2, hostBits);
+			const mask = (0xFFFFFFFF << hostBits) >>> 0;
+			for (let tries = 0; tries < 8; tries++) {
+				const randomOffset = totalHosts > 2
+					? 1 + Math.floor(Math.random() * (totalHosts - 2))
+					: 0;
+				const randomIP = (((ipInt & mask) >>> 0) + randomOffset) >>> 0;
+				const lastOctet = randomIP & 0xFF;
+				if (lastOctet === 0 || lastOctet === 255) continue;
+				return [(randomIP >>> 24) & 0xFF, (randomIP >>> 16) & 0xFF, (randomIP >>> 8) & 0xFF, lastOctet].join('.');
+			}
+			const fallbackIP = (((ipInt & mask) >>> 0) + 1) >>> 0;
+			return [(fallbackIP >>> 24) & 0xFF, (fallbackIP >>> 16) & 0xFF, (fallbackIP >>> 8) & 0xFF, fallbackIP & 0xFF].join('.');
 		};
 		let guard = 0;
-		while (selectedIPs.length < count && guard < count * 4) {
+		while (selectedIPs.length < count && guard < count * 6) {
 			guard++;
 			const ip = generateRandomIPFromCIDR(cidrList[Math.floor(Math.random() * cidrList.length)]);
-			const port = 指定端口 === -1 ? cfport[Math.floor(Math.random() * cfport.length)] : 指定端口;
+			const port = 指定端口 === -1 ? 443 : 指定端口;
 			const key = `${ip}:${port}`;
 			if (!seen.has(key)) {
 				seen.add(key);
