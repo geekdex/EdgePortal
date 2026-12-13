@@ -1,15 +1,15 @@
-name = "my-proxy-portal"
+name = "edge-portal"
 compatibility_date = "2026-10-01"
-pages_build_output_dir = "./site"
+pages_build_output_dir = "."
 
-# 可选：如果需要使用 KV 存储配置，在此处绑定你的 KV ID
-# [[kv_namespaces]]
-# binding = "KV"
-# id = "your_kv_namespace_id_here"
+# 在 Cloudflare 创建 KV 命名空间后，将 ID 填入此处并复制本文件为 wrangler.toml
+[[kv_namespaces]]
+binding = "KV"
+id = "your_kv_namespace_id_here"
 
 [vars]
-# 建议在 Cloudflare Pages 后台 Settings -> Environment variables 中设置
-# ADMIN = "你的管理员密码" (设置为 Encrypted/Secret)
-# UUID = "你的UUIDv4"
+# 建议通过 `npx wrangler pages secret put ADMIN` 或 Cloudflare 后台设置 ADMIN
+# ADMIN = "你的管理员密码"
+# UUID = "可选，固定UUIDv4，不填则由ADMIN派生"
 URL = "1101"
 OFF_LOG = "1"
