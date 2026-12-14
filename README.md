@@ -21,6 +21,8 @@
 
 ## 部署步骤
 
+> **注意**：本项目请部署到 **Cloudflare Pages**（使用 `*.pages.dev` 域名，通过 `wrangler pages deploy` 发布），**不要**部署为独立的 Cloudflare Workers（`*.workers.dev`）。
+
 ### 方式一：Cloudflare Pages 控制台部署
 1. 上传包含 `_worker.js` 与 `pages/` 目录的项目到 **Workers 和 Pages → Pages**（或连接你的仓库）。
 2. 在 **设置 → 环境变量（生产环境）** 中配置：
