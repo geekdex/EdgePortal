@@ -425,8 +425,7 @@
 		}
 
 		input[type="text"],
-		textarea,
-		select {
+		textarea {
 			width: 100%;
 			background: var(--input-bg);
 			color: var(--text);
@@ -440,8 +439,7 @@
 		}
 
 		input[type="text"]:focus,
-		textarea:focus,
-		select:focus {
+		textarea:focus {
 			border-color: var(--primary);
 			box-shadow: 0 0 0 3px var(--primary-soft);
 		}
@@ -519,17 +517,11 @@
 		}
 
 		/* IP Import Section */
-		.import-status-bar {
+		.import-header-actions {
 			display: flex;
 			align-items: center;
-			justify-content: space-between;
-			flex-wrap: wrap;
 			gap: 10px;
-			background: var(--card-sub);
-			border: 1px solid var(--border);
-			border-radius: 12px;
-			padding: 11px 15px;
-			margin-bottom: 14px;
+			flex-wrap: wrap;
 		}
 
 		.badge {
@@ -542,23 +534,103 @@
 			border-radius: 999px;
 		}
 
-		.badge.custom {
-			background: var(--success-bg);
-			color: var(--success);
+		.badge.info {
+			background: var(--primary-soft);
+			color: var(--primary);
 		}
 
-		.badge.random {
+		.badge.warn {
 			background: var(--warn-bg);
 			color: var(--warn);
 		}
 
+		.import-empty {
+			background: var(--card-sub);
+			border: 1px dashed var(--border-strong);
+			border-radius: 13px;
+			padding: 28px 18px;
+			text-align: center;
+			color: var(--text-muted);
+			font-size: 13px;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 10px;
+		}
+
+		.import-list {
+			display: flex;
+			flex-direction: column;
+			gap: 12px;
+		}
+
+		.import-item {
+			background: var(--card-sub);
+			border: 1px solid var(--border);
+			border-radius: 13px;
+			padding: 14px 16px;
+			display: flex;
+			flex-direction: column;
+			gap: 10px;
+			transition: border-color 0.15s ease;
+		}
+
+		.import-item:hover {
+			border-color: var(--border-strong);
+		}
+
+		.import-item-head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 10px;
+			flex-wrap: wrap;
+		}
+
+		.import-item-meta {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+			min-width: 0;
+		}
+
+		.import-item-name {
+			font-size: 14px;
+			font-weight: 700;
+			color: var(--text);
+			word-break: break-all;
+		}
+
+		.import-pill {
+			font-size: 11px;
+			font-weight: 600;
+			padding: 2px 8px;
+			border-radius: 999px;
+			background: var(--success-bg);
+			color: var(--success);
+			white-space: nowrap;
+		}
+
+		.import-time {
+			font-size: 12px;
+			color: var(--text-muted);
+			white-space: nowrap;
+		}
+
+		.btn-sm {
+			padding: 6px 11px;
+			font-size: 12px;
+			border-radius: 8px;
+		}
+
 		.dropzone {
 			border: 2px dashed var(--border-strong);
-			border-radius: 13px;
-			padding: 20px 16px;
+			border-radius: 12px;
+			padding: 16px 14px;
 			text-align: center;
 			background: var(--card-sub);
-			margin-bottom: 14px;
+			margin-bottom: 12px;
 			transition: border-color 0.15s, background 0.15s;
 			cursor: pointer;
 		}
@@ -570,10 +642,10 @@
 		}
 
 		.dropzone-title {
-			font-size: 14px;
+			font-size: 13.5px;
 			font-weight: 600;
 			color: var(--primary);
-			margin-bottom: 4px;
+			margin-bottom: 3px;
 		}
 
 		.dropzone-sub {
@@ -588,44 +660,57 @@
 			border-radius: 5px;
 		}
 
-		.import-controls {
+		.modal-card.modal-wide {
+			max-width: 560px;
+			text-align: left;
+		}
+
+		.modal-head {
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
-			flex-wrap: wrap;
 			gap: 10px;
-			margin-bottom: 10px;
+			margin-bottom: 16px;
 		}
 
-		.import-mode-group {
-			display: flex;
-			align-items: center;
-			gap: 14px;
-			font-size: 13px;
+		.modal-head h3 {
+			margin-bottom: 0;
 		}
 
-		.import-mode-group label {
+		.modal-close {
+			background: transparent;
+			border: 1px solid var(--border);
+			color: var(--text-muted);
+			width: 30px;
+			height: 30px;
+			border-radius: 8px;
+			cursor: pointer;
+			font-size: 16px;
+			line-height: 1;
 			display: inline-flex;
 			align-items: center;
-			gap: 5px;
-			cursor: pointer;
-			font-weight: 500;
-			margin: 0;
+			justify-content: center;
+			transition: color 0.15s, border-color 0.15s;
 		}
 
-		textarea#customIPs {
-			min-height: 200px;
+		.modal-close:hover {
+			color: var(--text);
+			border-color: var(--primary);
+		}
+
+		.modal-textarea {
+			min-height: 180px;
 			resize: vertical;
 			line-height: 1.55;
 		}
 
-		.import-footer {
+		.modal-footer {
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
-			flex-wrap: wrap;
 			gap: 10px;
-			margin-top: 12px;
+			flex-wrap: wrap;
+			margin-top: 14px;
 		}
 
 		.count-hint {
@@ -952,50 +1037,18 @@
 					</span>
 					<span>优选节点 IP 导入</span>
 				</div>
-			</div>
-
-			<div class="import-status-bar">
-				<span class="badge random" id="ipModeBadge">加载中...</span>
-				<button type="button" class="btn btn-secondary" id="clearRemoteBtn" onclick="clearRemoteIPs()">清空已保存导入</button>
-			</div>
-
-			<div class="form-group" style="margin-bottom:14px;">
-				<label for="customSubLink">导入节点专属订阅（自适应格式）</label>
-				<div class="input-row">
-					<input type="text" id="customSubLink" readonly placeholder="加载中...">
-					<div class="btn-row">
-						<button type="button" class="btn btn-secondary" onclick="showQRCode('customSubLink')">📱 二维码</button>
-						<button type="button" class="btn btn-primary" onclick="copyText('customSubLink')">复制订阅</button>
-					</div>
+				<div class="import-header-actions">
+					<span class="badge info" id="importCountBadge">已导入 0 / 10</span>
+					<button type="button" class="btn btn-primary" id="openImportBtn" onclick="openImportModal()">＋ 导入优选 IP</button>
 				</div>
 			</div>
 
-			<div class="dropzone" id="ipDropzone" onclick="document.getElementById('ipFileInput').click()">
-				<input type="file" id="ipFileInput" accept=".txt,.csv,text/plain" style="display:none" onchange="handleFileSelect(event)">
-				<div class="dropzone-title">📂 点击选择或拖拽导入优选结果文件（如 cfdata-results_*.txt）</div>
-				<div class="dropzone-sub">支持标准格式：<code>IP:端口#备注</code>（例如 <code>172.64.149.215:443#SIN-SG</code>）、IPv6 及纯 IP/域名</div>
+			<div id="importListContainer">
+				<div class="import-empty">正在加载导入列表...</div>
 			</div>
 
-			<div class="import-controls">
-				<div class="import-mode-group">
-					<span style="font-weight:600;">文件导入方式：</span>
-					<label><input type="radio" name="importMode" value="overwrite" checked> 覆盖当前列表</label>
-					<label><input type="radio" name="importMode" value="append"> 追加并去重</label>
-				</div>
-				<div class="btn-row">
-					<button type="button" class="btn btn-secondary" onclick="dedupeEditor()">去重整理</button>
-					<button type="button" class="btn btn-danger" onclick="clearEditor()">清空文本框</button>
-				</div>
-			</div>
-
-			<textarea id="customIPs" spellcheck="false" placeholder="每行一条优选节点，格式示例：
-172.64.149.215:443#SIN-SG
-162.159.4.163:443#SIN-SG
-[2606:4700::]:2053#IPv6" oninput="updateLineCount()"></textarea>
-
-			<div class="import-footer">
-				<span class="count-hint" id="ipCountHint">有效节点：0 条</span>
-				<button type="button" class="btn btn-primary" id="saveIPsBtn" onclick="saveImportedIPs()">💾 保存导入节点</button>
+			<div class="network-note">
+				💡 每次导入生成独立的订阅链接（支持自适应 / Clash / Base64），自动按 IP 去重并对同名节点追加序号（如 <code>HKG-HK</code> → <code>HKG-HK-1</code>）；最多同时保留 10 个列表，删除时直接清除 KV 数据。
 			</div>
 		</div>
 
@@ -1020,11 +1073,69 @@
 		</div>
 	</div>
 
+	<!-- 导入优选 IP 弹窗 -->
+	<div class="modal-overlay" id="importModal" onclick="closeImportModal(event)">
+		<div class="modal-card modal-wide" onclick="event.stopPropagation()">
+			<div class="modal-head">
+				<h3>导入优选节点 IP</h3>
+				<button type="button" class="modal-close" onclick="closeImportModal()" aria-label="关闭">&times;</button>
+			</div>
+
+			<div class="form-group">
+				<label for="importNameInput">导入名称</label>
+				<input type="text" id="importNameInput" maxlength="50" placeholder="例如：香港电信优选（留空自动生成名称）" style="font-family:inherit;">
+			</div>
+
+			<div class="dropzone" id="ipDropzone" onclick="document.getElementById('ipFileInput').click()">
+				<input type="file" id="ipFileInput" accept=".txt,.csv,text/plain" style="display:none" onchange="handleFileSelect(event)">
+				<div class="dropzone-title">📂 点击选择或拖拽导入优选结果文件（如 cfdata-results_*.txt）</div>
+				<div class="dropzone-sub">支持 <code>IP:端口#备注</code>、IPv6 及纯 IP/域名，自动按 IP 去重并给重名节点编号</div>
+			</div>
+
+			<div class="form-group">
+				<label for="importContentInput">节点列表（每行一条）</label>
+				<textarea id="importContentInput" class="modal-textarea" spellcheck="false" placeholder="每行一条优选节点，格式示例：
+104.17.113.118:443#HKG-HK
+104.19.151.244:443#HKG-HK
+104.17.222.140:443#HKG-HK" oninput="updateImportPreview()"></textarea>
+			</div>
+
+			<div class="modal-footer">
+				<span class="count-hint" id="importPreviewHint">有效节点：0 条</span>
+				<div class="btn-row">
+					<button type="button" class="btn btn-secondary" onclick="closeImportModal()">取消</button>
+					<button type="button" class="btn btn-primary" id="confirmImportBtn" onclick="submitImport()">确认导入</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- 查看已导入节点弹窗 -->
+	<div class="modal-overlay" id="viewImportModal" onclick="closeViewImportModal(event)">
+		<div class="modal-card modal-wide" onclick="event.stopPropagation()">
+			<div class="modal-head">
+				<h3 id="viewImportTitle">已导入节点</h3>
+				<button type="button" class="modal-close" onclick="closeViewImportModal()" aria-label="关闭">&times;</button>
+			</div>
+			<div id="viewImportMeta" style="font-size:12px;color:var(--text-muted);margin-bottom:10px;"></div>
+			<textarea id="viewImportContent" class="modal-textarea" readonly spellcheck="false"></textarea>
+			<div class="modal-footer">
+				<span class="count-hint" id="viewImportCount"></span>
+				<div class="btn-row">
+					<button type="button" class="btn btn-secondary" onclick="copyText('viewImportContent')">复制全部</button>
+					<button type="button" class="btn btn-primary" onclick="closeViewImportModal()">关闭</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
 	<script>
 		let currentConfig = null;
 		let toastTimer = null;
 		let preferredPool = [];
 		let preferredIndex = 0;
+		let importLists = [];
+		let maxImportLists = 10;
 
 		const ISP_LABELS = {
 			ct: '中国电信优选',
@@ -1107,34 +1218,42 @@
 			window.location.href = '/login';
 		}
 
-		async function copyText(id) {
-			const input = document.getElementById(id);
-			if (!input || !input.value) {
+		async function copyValue(text) {
+			if (!text) {
 				showToast('内容为空', 'error');
 				return;
 			}
 			try {
-				await navigator.clipboard.writeText(input.value);
+				await navigator.clipboard.writeText(text);
 				showToast('已复制到剪贴板');
 			} catch (e) {
-				input.select();
+				const ta = document.createElement('textarea');
+				ta.value = text;
+				ta.style.position = 'fixed';
+				ta.style.opacity = '0';
+				document.body.appendChild(ta);
+				ta.select();
 				document.execCommand('copy');
+				ta.remove();
 				showToast('已复制到剪贴板');
 			}
 		}
 
-		async function showQRCode(id) {
+		async function copyText(id) {
 			const input = document.getElementById(id);
-			const text = input?.value?.trim();
-			if (!text) {
+			await copyValue(input?.value || '');
+		}
+
+		async function showQRCodeText(text, title = '订阅二维码') {
+			const cleanText = String(text || '').trim();
+			if (!cleanText) {
 				showToast('链接为空，无法生成二维码', 'error');
 				return;
 			}
 			const modal = document.getElementById('qrcodeModal');
 			const box = document.getElementById('qrContainer');
-			const label = document.querySelector(`label[for="${id}"]`)?.textContent || '订阅二维码';
-			document.getElementById('qrTitle').textContent = label;
-			document.getElementById('qrUrlText').textContent = text;
+			document.getElementById('qrTitle').textContent = title;
+			document.getElementById('qrUrlText').textContent = cleanText;
 			box.innerHTML = '<span style="color:#64748b;font-size:12px;">正在加载二维码...</span>';
 			modal.classList.add('open');
 
@@ -1145,7 +1264,7 @@
 			}
 			box.innerHTML = '';
 			new QRCode(box, {
-				text: text,
+				text: cleanText,
 				width: 196,
 				height: 196,
 				colorDark: '#0f172a',
@@ -1154,12 +1273,63 @@
 			});
 		}
 
+		async function showQRCode(id) {
+			const input = document.getElementById(id);
+			const label = document.querySelector(`label[for="${id}"]`)?.textContent || '订阅二维码';
+			await showQRCodeText(input?.value || '', label);
+		}
+
 		function closeQRCode(event) {
 			if (event && event.target !== document.getElementById('qrcodeModal')) return;
 			document.getElementById('qrcodeModal').classList.remove('open');
 		}
 
-		// ====== 配置与优选 IP 加载 ======
+		// ====== 配置与优选 IP 导入列表 ======
+		function escapeHtml(str) {
+			return String(str || '')
+				.replace(/&/g, '&amp;')
+				.replace(/</g, '&lt;')
+				.replace(/>/g, '&gt;')
+				.replace(/"/g, '&quot;')
+				.replace(/'/g, '&#39;');
+		}
+
+		function formatDateTime(isoStr) {
+			if (!isoStr) return '-';
+			const d = new Date(isoStr);
+			if (Number.isNaN(d.getTime())) return isoStr;
+			const pad = n => String(n).padStart(2, '0');
+			return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+		}
+
+		function getImportSubUrl(id) {
+			const token = currentConfig?.优选订阅生成?.TOKEN || '';
+			return `https://${window.location.host}/sub?token=${token}&import=${encodeURIComponent(id)}`;
+		}
+
+		function parsePreviewNodes(rawText) {
+			const rawLines = String(rawText || '')
+				.replace(/＃/g, '#')
+				.replace(/：/g, ':')
+				.split(/\r?\n/)
+				.map(l => l.trim())
+				.filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+			const nodeRegex = /^(\[[\da-fA-F:]+\]|[\d.]+|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*)(?::(\d+))?(?:#(.+))?$/;
+			const seenIPs = new Set();
+			let valid = 0, duplicates = 0, invalid = 0;
+			for (const line of rawLines) {
+				const m = line.match(nodeRegex);
+				if (!m) { invalid++; continue; }
+				const port = Number(m[2] || '443');
+				if (!Number.isInteger(port) || port < 1 || port > 65535) { invalid++; continue; }
+				const ipKey = m[1].toLowerCase().replace(/^\[|\]$/g, '');
+				if (seenIPs.has(ipKey)) { duplicates++; continue; }
+				seenIPs.add(ipKey);
+				valid++;
+			}
+			return { valid, duplicates, invalid };
+		}
+
 		async function loadConfigAndIPs() {
 			try {
 				const res = await fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' });
@@ -1180,51 +1350,109 @@
 				document.getElementById('base64Link').value = `https://${host}/sub?token=${token}&b64`;
 				document.getElementById('clashLink').value = `https://${host}/sub?token=${token}&clash`;
 				document.getElementById('singboxLink').value = `https://${host}/sub?token=${token}&sb`;
-				document.getElementById('customSubLink').value = `https://${host}/sub?token=${token}&custom=1`;
 
-				await loadRawAddTxt();
+				await loadImportLists();
 			} catch (err) {
 				showToast('加载配置失败: ' + err.message, 'error');
 			}
 		}
 
-		async function loadRawAddTxt() {
+		async function loadImportLists() {
 			try {
-				const res = await fetch('/admin/ADD.txt?raw=1&_t=' + Date.now(), { cache: 'no-store' });
-				const raw = res.ok ? await res.text() : '';
-				const cleaned = raw === 'null' ? '' : raw;
-				document.getElementById('customIPs').value = cleaned;
-				updateLineCount();
-				updateModeBadge();
-			} catch (e) {
-				updateModeBadge();
+				const res = await fetch('/admin/imports?_t=' + Date.now(), { cache: 'no-store' });
+				if (!res.ok) throw new Error('HTTP ' + res.status);
+				const data = await res.json();
+				importLists = Array.isArray(data.items) ? data.items : [];
+				maxImportLists = Number(data.max) || 10;
+				renderImportLists();
+			} catch (err) {
+				document.getElementById('importListContainer').innerHTML = `<div class="import-empty">加载导入列表失败：${escapeHtml(err.message)}</div>`;
 			}
 		}
 
-		function normalizeIPLines(text) {
-			return String(text || '')
-				.replace(/＃/g, '#')
-				.replace(/：/g, ':')
-				.split(/\r?\n/)
-				.map(line => line.trim())
-				.filter(line => line && !line.startsWith('#') && !line.startsWith('//'));
-		}
+		function renderImportLists() {
+			const badge = document.getElementById('importCountBadge');
+			const openBtn = document.getElementById('openImportBtn');
+			const container = document.getElementById('importListContainer');
+			const count = importLists.length;
 
-		function updateLineCount() {
-			const lines = normalizeIPLines(document.getElementById('customIPs').value);
-			document.getElementById('ipCountHint').textContent = `有效节点：${lines.length} 条`;
-		}
+			badge.textContent = `已导入 ${count} / ${maxImportLists}`;
+			badge.className = count >= maxImportLists ? 'badge warn' : 'badge info';
+			openBtn.disabled = count >= maxImportLists;
+			openBtn.title = count >= maxImportLists ? `最多同时存在 ${maxImportLists} 个导入列表，请先删除旧列表` : '导入新的优选节点列表';
 
-		function updateModeBadge() {
-			const badge = document.getElementById('ipModeBadge');
-			const lines = normalizeIPLines(document.getElementById('customIPs').value);
-			if (lines.length > 0) {
-				badge.className = 'badge custom';
-				badge.textContent = `✅ 已保存 ${lines.length} 条导入节点（独立自适应订阅，不覆盖自动优选）`;
-			} else {
-				badge.className = 'badge random';
-				badge.textContent = '📥 尚未导入节点（导入后可通过下方专属自适应链接使用）';
+			if (count === 0) {
+				container.innerHTML = `
+					<div class="import-empty">
+						<div>尚未导入优选节点列表</div>
+						<button type="button" class="btn btn-secondary btn-sm" onclick="openImportModal()">＋ 立即导入</button>
+					</div>
+				`;
+				return;
 			}
+
+			container.innerHTML = `<div class="import-list">${importLists.map(item => {
+				const subUrl = getImportSubUrl(item.id);
+				const safeId = escapeHtml(item.id);
+				const safeName = escapeHtml(item.name);
+				const safeUrl = escapeHtml(subUrl);
+				return `
+					<div class="import-item">
+						<div class="import-item-head">
+							<div class="import-item-meta">
+								<span class="import-item-name">${safeName}</span>
+								<span class="import-pill">${Number(item.count) || 0} 条节点</span>
+								<span class="import-time">导入于 ${escapeHtml(formatDateTime(item.createdAt))}</span>
+							</div>
+							<div class="btn-row">
+								<button type="button" class="btn btn-secondary btn-sm" onclick="viewImportNodes('${safeId}')">查看节点</button>
+								<button type="button" class="btn btn-danger btn-sm" onclick="deleteImportList('${safeId}')">删除</button>
+							</div>
+						</div>
+						<div class="input-row">
+							<input type="text" readonly value="${safeUrl}" aria-label="${safeName} 订阅链接">
+							<div class="btn-row">
+								<button type="button" class="btn btn-secondary btn-sm" onclick="showImportQR('${safeId}')">📱 二维码</button>
+								<button type="button" class="btn btn-primary btn-sm" onclick="copyImportUrl('${safeId}')">复制订阅</button>
+							</div>
+						</div>
+					</div>
+				`;
+			}).join('')}</div>`;
+		}
+
+		function copyImportUrl(id) {
+			copyValue(getImportSubUrl(id));
+		}
+
+		function showImportQR(id) {
+			const item = importLists.find(x => x.id === id);
+			showQRCodeText(getImportSubUrl(id), item ? `${item.name} · 订阅二维码` : '订阅二维码');
+		}
+
+		function openImportModal() {
+			if (importLists.length >= maxImportLists) {
+				showToast(`最多同时存在 ${maxImportLists} 个导入列表，请先删除不需要的列表`, 'error');
+				return;
+			}
+			document.getElementById('importNameInput').value = '';
+			document.getElementById('importContentInput').value = '';
+			updateImportPreview();
+			document.getElementById('importModal').classList.add('open');
+			setTimeout(() => document.getElementById('importNameInput').focus(), 50);
+		}
+
+		function closeImportModal(event) {
+			if (event && event.target !== document.getElementById('importModal')) return;
+			document.getElementById('importModal').classList.remove('open');
+		}
+
+		function updateImportPreview() {
+			const stats = parsePreviewNodes(document.getElementById('importContentInput').value);
+			let text = `有效节点：${stats.valid} 条`;
+			if (stats.duplicates > 0) text += ` · IP去重：${stats.duplicates} 条`;
+			if (stats.invalid > 0) text += ` · 忽略无效：${stats.invalid} 行`;
+			document.getElementById('importPreviewHint').textContent = text;
 		}
 
 		function handleFileSelect(event) {
@@ -1236,95 +1464,87 @@
 		function importFile(file) {
 			const reader = new FileReader();
 			reader.onload = () => {
-				applyImportedText(String(reader.result || ''), file.name);
+				const content = String(reader.result || '');
+				document.getElementById('importContentInput').value = content;
+				const nameInput = document.getElementById('importNameInput');
+				if (!nameInput.value.trim() && file.name) {
+					nameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 50);
+				}
+				updateImportPreview();
+				showToast(`已载入文件：${file.name}`);
 			};
 			reader.onerror = () => showToast('读取文件失败', 'error');
 			reader.readAsText(file, 'utf-8');
 		}
 
-		function applyImportedText(rawText, sourceName) {
-			const newLines = normalizeIPLines(rawText);
-			if (!newLines.length) {
-				showToast('文件中未解析到有效的 IP 节点', 'error');
+		async function submitImport() {
+			const btn = document.getElementById('confirmImportBtn');
+			const name = document.getElementById('importNameInput').value.trim();
+			const content = document.getElementById('importContentInput').value;
+			const stats = parsePreviewNodes(content);
+			if (stats.valid === 0) {
+				showToast('请输入或选择有效的优选节点 IP', 'error');
 				return;
 			}
-			const mode = document.querySelector('input[name="importMode"]:checked')?.value || 'overwrite';
-			const textarea = document.getElementById('customIPs');
-			let finalLines = newLines;
-			if (mode === 'append') {
-				const existing = normalizeIPLines(textarea.value);
-				finalLines = [...new Set([...existing, ...newLines])];
-			} else {
-				finalLines = [...new Set(newLines)];
-			}
-			textarea.value = finalLines.join('\n');
-			updateLineCount();
-			showToast(`已载入 ${newLines.length} 条节点（${sourceName || '文件'}），请点击保存启用`);
-		}
-
-		function dedupeEditor() {
-			const textarea = document.getElementById('customIPs');
-			const lines = [...new Set(normalizeIPLines(textarea.value))];
-			textarea.value = lines.join('\n');
-			updateLineCount();
-			showToast(`整理完成，共 ${lines.length} 条唯一节点`);
-		}
-
-		function clearEditor() {
-			document.getElementById('customIPs').value = '';
-			updateLineCount();
-		}
-
-		async function saveImportedIPs() {
-			const btn = document.getElementById('saveIPsBtn');
-			const lines = [...new Set(normalizeIPLines(document.getElementById('customIPs').value))];
-			if (!lines.length) {
-				showToast('节点列表为空，如需清空已保存节点请点击上方“清空已保存导入”', 'error');
-				return;
-			}
-			const payload = lines.join('\n');
-			document.getElementById('customIPs').value = payload;
-			updateLineCount();
 
 			btn.disabled = true;
+			btn.textContent = '导入中...';
 			try {
-				const res = await fetch('/admin/ADD.txt', {
+				const res = await fetch('/admin/imports', {
 					method: 'POST',
-					headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-					body: payload
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ name, content })
 				});
 				const data = await res.json();
-				if (!res.ok || !data.success) throw new Error(data.error || '保存失败');
-
-				updateModeBadge();
-				showToast(data.message || `已保存 ${lines.length} 条导入节点`);
+				if (!res.ok || !data.success) throw new Error(data.error || '导入失败');
+				closeImportModal();
+				await loadImportLists();
+				showToast(data.message || '导入成功');
 			} catch (err) {
-				showToast('保存失败: ' + err.message, 'error');
+				showToast(err.message || '导入失败', 'error');
 			} finally {
 				btn.disabled = false;
+				btn.textContent = '确认导入';
 			}
 		}
 
-		async function clearRemoteIPs() {
+		async function viewImportNodes(id) {
 			try {
-				const res = await fetch('/admin/ADD.txt', {
-					method: 'POST',
-					headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-					body: ''
-				});
+				const res = await fetch(`/admin/imports/${encodeURIComponent(id)}?_t=${Date.now()}`, { cache: 'no-store' });
 				const data = await res.json();
-				if (!res.ok || !data.success) throw new Error(data.error || '操作失败');
-				document.getElementById('customIPs').value = '';
-				updateLineCount();
-				updateModeBadge();
-				showToast('已清空保存的导入节点');
+				if (!res.ok || !data.success) throw new Error(data.error || '加载失败');
+				document.getElementById('viewImportTitle').textContent = data.item?.name || '已导入节点';
+				document.getElementById('viewImportMeta').textContent = `导入时间：${formatDateTime(data.item?.createdAt)} · 订阅参数：import=${id}`;
+				document.getElementById('viewImportContent').value = data.content || '';
+				document.getElementById('viewImportCount').textContent = `共 ${Number(data.item?.count) || 0} 条节点（已按 IP 去重并处理重名序号）`;
+				document.getElementById('viewImportModal').classList.add('open');
 			} catch (err) {
-				showToast('清空失败: ' + err.message, 'error');
+				showToast('读取节点失败: ' + err.message, 'error');
 			}
 		}
 
-		// Dropzone drag & drop
-		(function initDropzone() {
+		function closeViewImportModal(event) {
+			if (event && event.target !== document.getElementById('viewImportModal')) return;
+			document.getElementById('viewImportModal').classList.remove('open');
+		}
+
+		async function deleteImportList(id) {
+			const item = importLists.find(x => x.id === id);
+			const label = item ? `「${item.name}」` : '该导入列表';
+			if (!confirm(`确定要彻底删除${label}吗？删除后将从 KV 清除实际数据且对应订阅链接会立即失效。`)) return;
+			try {
+				const res = await fetch(`/admin/imports/${encodeURIComponent(id)}`, { method: 'DELETE' });
+				const data = await res.json();
+				if (!res.ok || !data.success) throw new Error(data.error || '删除失败');
+				await loadImportLists();
+				showToast(data.message || '已彻底删除');
+			} catch (err) {
+				showToast('删除失败: ' + err.message, 'error');
+			}
+		}
+
+		// Dropzone drag & drop + Escape key to close modals
+		(function initModalInteractions() {
 			const dz = document.getElementById('ipDropzone');
 			['dragenter', 'dragover'].forEach(evt => {
 				dz.addEventListener(evt, e => {
@@ -1341,6 +1561,13 @@
 			dz.addEventListener('drop', e => {
 				const file = e.dataTransfer?.files?.[0];
 				if (file) importFile(file);
+			});
+			document.addEventListener('keydown', e => {
+				if (e.key === 'Escape') {
+					closeQRCode();
+					closeImportModal();
+					closeViewImportModal();
+				}
 			});
 		})();
 

@@ -2,6 +2,97 @@ const Version = '2026-10-08 22:23:27';
 let config_JSON, 缓存SOCKS5白名单 = null, 调试日志打印 = false;
 let SOCKS5白名单 = ['*tapecontent.net', '*cloudatacdn.com', '*loadshare.org', '*cdn-centaurus.com', 'scholar.google.com'];
 const 本仓库Pages兜底地址 = 'https://raw.githubusercontent.com/geekdex/EdgePortal/main/pages', EDT_版本号 = Number(String(Version).replace(/\D+/g, ''));
+const IMPORT_LISTS_INDEX_KEY = 'IMPORT_LISTS_INDEX';
+const IMPORT_DATA_PREFIX = 'IMPORT_DATA:';
+const MAX_IMPORT_LISTS = 10;
+const IMPORT_ID_REGEX = /^[a-zA-Z0-9_-]{4,32}$/;
+
+function parseAndNormalizeImportNodes(rawText) {
+	const rawLines = String(rawText || '')
+		.replace(/＃/g, '#')
+		.replace(/：/g, ':')
+		.split(/\r?\n/)
+		.map(l => l.trim())
+		.filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+
+	const nodeRegex = /^(\[[\da-fA-F:]+\]|[\d.]+|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*)(?::(\d+))?(?:#(.+))?$/;
+	const seenIPs = new Set();
+	const usedNames = new Set();
+	const nameCounters = new Map();
+	const entries = [];
+	let duplicatesRemoved = 0;
+	let invalidSkipped = 0;
+
+	for (const line of rawLines) {
+		const match = line.match(nodeRegex);
+		if (!match) {
+			invalidSkipped++;
+			continue;
+		}
+		const hostPart = match[1];
+		const portStr = match[2] || '443';
+		const portNum = Number(portStr);
+		if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+			invalidSkipped++;
+			continue;
+		}
+		const ipKey = hostPart.toLowerCase().replace(/^\[|\]$/g, '');
+		if (seenIPs.has(ipKey)) {
+			duplicatesRemoved++;
+			continue;
+		}
+		seenIPs.add(ipKey);
+
+		const baseName = (match[3] || '').trim() || hostPart;
+		let finalName;
+		if (!usedNames.has(baseName)) {
+			finalName = baseName;
+		} else {
+			let seq = (nameCounters.get(baseName) || 0) + 1;
+			while (usedNames.has(`${baseName}-${seq}`)) {
+				seq++;
+			}
+			nameCounters.set(baseName, seq);
+			finalName = `${baseName}-${seq}`;
+		}
+		usedNames.add(finalName);
+		entries.push(`${hostPart}:${portStr}#${finalName}`);
+	}
+
+	return {
+		entries,
+		totalLines: rawLines.length,
+		duplicatesRemoved,
+		invalidSkipped
+	};
+}
+
+function generateImportId() {
+	const bytes = new Uint8Array(6);
+	crypto.getRandomValues(bytes);
+	return 'imp_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function readImportIndex(env) {
+	if (!env?.KV || typeof env.KV.get !== 'function') return [];
+	try {
+		const raw = await env.KV.get(IMPORT_LISTS_INDEX_KEY);
+		if (!raw) return [];
+		const parsed = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		return parsed.filter(item => item && typeof item.id === 'string' && IMPORT_ID_REGEX.test(item.id));
+	} catch (e) {
+		return [];
+	}
+}
+
+async function writeImportIndex(env, items) {
+	if (!items || items.length === 0) {
+		await env.KV.delete(IMPORT_LISTS_INDEX_KEY);
+	} else {
+		await env.KV.put(IMPORT_LISTS_INDEX_KEY, JSON.stringify(items));
+	}
+}
 async function 获取本地静态页(env, request, pageName, search = '') {
 	if (env?.ASSETS && typeof env.ASSETS.fetch === 'function') {
 		try {
@@ -447,8 +538,19 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 				});
 
 				let selectedNodes = [];
-				if (url.searchParams.has('custom')) {
-					const rawAdd = (await env.KV.get('ADD.txt')) || '';
+				const importId = (url.searchParams.get('import') || '').trim();
+				if (importId) {
+					if (!IMPORT_ID_REGEX.test(importId) || !env?.KV || typeof env.KV.get !== 'function') {
+						return new Response('导入列表不存在或已被删除', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+					}
+					const rawImport = await env.KV.get(IMPORT_DATA_PREFIX + importId);
+					const importEntries = (rawImport || '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+					if (importEntries.length === 0) {
+						return new Response('导入列表不存在或已被删除', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+					}
+					selectedNodes = toVlessNodes(importEntries);
+				} else if (url.searchParams.has('custom')) {
+					const rawAdd = (env?.KV && typeof env.KV.get === 'function') ? ((await env.KV.get('ADD.txt')) || '') : '';
 					const customEntries = rawAdd.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
 					if (customEntries.length > 0) {
 						selectedNodes = toVlessNodes(customEntries);
@@ -666,6 +768,98 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 
 					config_JSON = await 读取config_JSON(env, host, userID, UA);
 
+					if (区分大小写访问路径 === 'admin/imports' || 区分大小写访问路径.startsWith('admin/imports/')) {
+						const jsonHeaders = { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-store' };
+						const subId = 区分大小写访问路径.startsWith('admin/imports/') ? 区分大小写访问路径.slice('admin/imports/'.length) : '';
+
+						if (request.method === 'GET' && !subId) {
+							const items = await readImportIndex(env);
+							return new Response(JSON.stringify({ success: true, max: MAX_IMPORT_LISTS, items }), { status: 200, headers: jsonHeaders });
+						}
+
+						if (request.method === 'GET' && subId) {
+							if (!IMPORT_ID_REGEX.test(subId)) {
+								return new Response(JSON.stringify({ success: false, error: '无效的导入 ID' }), { status: 400, headers: jsonHeaders });
+							}
+							const items = await readImportIndex(env);
+							const item = items.find(x => x.id === subId);
+							if (!item) {
+								return new Response(JSON.stringify({ success: false, error: '导入列表不存在' }), { status: 404, headers: jsonHeaders });
+							}
+							const content = (await env.KV.get(IMPORT_DATA_PREFIX + subId)) || '';
+							return new Response(JSON.stringify({ success: true, item, content }), { status: 200, headers: jsonHeaders });
+						}
+
+						if (request.method === 'POST' && !subId) {
+							try {
+								const body = await request.json();
+								const items = await readImportIndex(env);
+								if (items.length >= MAX_IMPORT_LISTS) {
+									return new Response(JSON.stringify({
+										success: false,
+										error: `最多同时存在 ${MAX_IMPORT_LISTS} 个导入列表，请先删除不需要的列表`
+									}), { status: 400, headers: jsonHeaders });
+								}
+
+								const parsed = parseAndNormalizeImportNodes(body?.content || '');
+								if (parsed.entries.length === 0) {
+									return new Response(JSON.stringify({
+										success: false,
+										error: '未解析到有效的 IP 节点，请检查格式（如 104.17.113.118:443#HKG-HK）'
+									}), { status: 400, headers: jsonHeaders });
+								}
+
+								const rawName = String(body?.name || '').trim().slice(0, 50);
+								const nowIso = new Date().toISOString();
+								const fallbackName = `优选导入 ${nowIso.slice(5, 16).replace('T', ' ')}`;
+								const id = generateImportId();
+								const item = {
+									id,
+									name: rawName || fallbackName,
+									createdAt: nowIso,
+									count: parsed.entries.length
+								};
+
+								await env.KV.put(IMPORT_DATA_PREFIX + id, parsed.entries.join('\n'));
+								items.unshift(item);
+								await writeImportIndex(env, items);
+								ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Import_Custom_IPs', config_JSON));
+
+								return new Response(JSON.stringify({
+									success: true,
+									item,
+									stats: {
+										totalLines: parsed.totalLines,
+										count: parsed.entries.length,
+										duplicatesRemoved: parsed.duplicatesRemoved,
+										invalidSkipped: parsed.invalidSkipped
+									},
+									message: `已导入 ${parsed.entries.length} 条节点` + (parsed.duplicatesRemoved > 0 ? `（去重 ${parsed.duplicatesRemoved} 条）` : '')
+								}), { status: 200, headers: jsonHeaders });
+							} catch (error) {
+								return new Response(JSON.stringify({ success: false, error: '导入失败: ' + error.message }), { status: 500, headers: jsonHeaders });
+							}
+						}
+
+						if (request.method === 'DELETE' && subId) {
+							if (!IMPORT_ID_REGEX.test(subId)) {
+								return new Response(JSON.stringify({ success: false, error: '无效的导入 ID' }), { status: 400, headers: jsonHeaders });
+							}
+							try {
+								await env.KV.delete(IMPORT_DATA_PREFIX + subId);
+								const items = await readImportIndex(env);
+								const nextItems = items.filter(x => x.id !== subId);
+								await writeImportIndex(env, nextItems);
+								ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Delete_Custom_IPs', config_JSON));
+								return new Response(JSON.stringify({ success: true, message: '已从 KV 彻底删除该导入列表' }), { status: 200, headers: jsonHeaders });
+							} catch (error) {
+								return new Response(JSON.stringify({ success: false, error: '删除失败: ' + error.message }), { status: 500, headers: jsonHeaders });
+							}
+						}
+
+						return new Response(JSON.stringify({ success: false, error: '不支持的请求方法' }), { status: 405, headers: jsonHeaders });
+					}
+
 					if (访问路径 === 'admin/init') {// 重置配置为默认值
 						try {
 							config_JSON = await 读取config_JSON(env, host, userID, UA, true);
@@ -754,11 +948,6 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 						const ispCode = 识别运营商(request);
 						const generated = await 生成随机IP(request, config_JSON?.优选订阅生成?.本地IP库?.随机数量 || 16, config_JSON?.优选订阅生成?.本地IP库?.指定端口 ?? -1);
 						const preferredPool = generated[0] || [];
-						let customCount = 0;
-						try {
-							const rawAdd = await env.KV.get('ADD.txt') || '';
-							customCount = rawAdd.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//')).length;
-						} catch (e) {}
 						const linkTemplate = config_JSON.LINK;
 						let activeLink = linkTemplate;
 						if (preferredPool.length > 0 && config_JSON.协议类型 !== 'ss' && typeof linkTemplate === 'string') {
@@ -778,8 +967,7 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 							LINK_TEMPLATE: linkTemplate,
 							LINK: activeLink,
 							ISP_CODE: ispCode,
-							PREFERRED_POOL: preferredPool.slice(0, 50),
-							CUSTOM_COUNT: customCount
+							PREFERRED_POOL: preferredPool.slice(0, 50)
 						};
 						return new Response(JSON.stringify(responseConfig, null, 2), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 					} else if (区分大小写访问路径 === 'admin/ADD.txt') {// 处理 admin/ADD.txt 请求，返回本地优选IP
@@ -884,17 +1072,10 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 					响应.headers.set('Set-Cookie', 'auth=; Path=/; Max-Age=0; HttpOnly');
 					return 响应;
 				} else if (访问路径 === 'sub') {//处理订阅请求
-					const 订阅TOKEN = await MD5MD5(host + userID), 作为优选订阅生成器 = ['1', 'true'].includes(env.BEST_SUB) && url.searchParams.get('host') === 'example.com' && url.searchParams.get('uuid') === '00000000-0000-4000-8000-000000000000' && UA.toLowerCase().includes('tunnel (https://github.com/' + 特征码字典[1] + '/edge');
+					const 作为优选订阅生成器 = ['1', 'true'].includes(env.BEST_SUB) && url.searchParams.get('host') === 'example.com' && url.searchParams.get('uuid') === '00000000-0000-4000-8000-000000000000' && UA.toLowerCase().includes('tunnel (https://github.com/' + 特征码字典[1] + '/edge');
 					const 请求TOKEN = url.searchParams.get('token');
 					const 用户客户端请求订阅 = 请求TOKEN === 订阅TOKEN;
-					const 当前日序号 = Math.floor(Date.now() / 86400000);
-					const 订阅转换后端TOKEN种子 = base64SecretEncode(订阅TOKEN, userID);
-					const [今日订阅转换后端专属TOKEN, 昨日订阅转换后端专属TOKEN] = await Promise.all([
-						MD5MD5(订阅转换后端TOKEN种子 + 当前日序号),
-						MD5MD5(订阅转换后端TOKEN种子 + (当前日序号 - 1)),
-					]);
-					const 订阅转换后端请求订阅 = 请求TOKEN === 今日订阅转换后端专属TOKEN || 请求TOKEN === 昨日订阅转换后端专属TOKEN;
-					if (用户客户端请求订阅 || 订阅转换后端请求订阅 || 作为优选订阅生成器) {
+					if (用户客户端请求订阅 || 作为优选订阅生成器) {
 						config_JSON = await 读取config_JSON(env, host, userID, UA);
 						if (作为优选订阅生成器) ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Get_Best_SUB', config_JSON, false));
 						else ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Get_SUB', config_JSON));
@@ -910,20 +1091,31 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 						const total = 1024 * 1024 * 1024 * 1024; // 1 TB 流量
 						responseHeaders["Subscription-Userinfo"] = `upload=${pagesSum}; download=${workersSum}; total=${total}; expire=4102329600`; // 2099-12-31 到期时间
 						const isSubConverterRequest = url.searchParams.has('b64') || url.searchParams.has('base64') || request.headers.get('subconverter-request') || request.headers.get('subconverter-version') || ua.includes('subconverter') || ua.includes(('CF-Workers-SUB').toLowerCase()) || 作为优选订阅生成器;
-						const 订阅类型 = "mixed";
 						if (!ua.includes('mozilla')) responseHeaders["Content-Disposition"] = `attachment; filename*=utf-8''${encodeURIComponent(config_JSON.优选订阅生成.SUBNAME)}`;
 						const 协议类型 = ((url.searchParams.has('surge') || ua.includes('surge')) && config_JSON.协议类型 !== 'ss') ? 'tro' + 'jan' : config_JSON.协议类型;
 						let 订阅内容 = '';
-						if (订阅类型 === 'mixed') {
-							const TLS分片参数 = config_JSON.TLS分片 == 'Shadowrocket' ? `&fragment=${encodeURIComponent('1,40-60,30-50,tlshello')}` : config_JSON.TLS分片 == 'Happ' ? `&fragment=${encodeURIComponent('3,1,tlshello')}` : '';
-							let 完整优选IP = [], 其他节点LINK = '', 反代IP池 = [];
+						const TLS分片参数 = config_JSON.TLS分片 == 'Shadowrocket' ? `&fragment=${encodeURIComponent('1,40-60,30-50,tlshello')}` : config_JSON.TLS分片 == 'Happ' ? `&fragment=${encodeURIComponent('3,1,tlshello')}` : '';
+						let 完整优选IP = [], 其他节点LINK = '', 反代IP池 = [];
 
 							if (!url.searchParams.has('sub') && config_JSON.优选订阅生成.local) { // 本地生成订阅
+								const subImportId = (url.searchParams.get('import') || '').trim();
 								const isCustomSub = url.searchParams.has('custom');
-								const rawAddTxt = isCustomSub ? await env.KV.get('ADD.txt') : null;
-								const 完整优选列表 = (isCustomSub && rawAddTxt && rawAddTxt.trim())
-									? await 整理成数组(rawAddTxt)
-									: (await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口))[0];
+								let 完整优选列表;
+								if (subImportId) {
+									if (!IMPORT_ID_REGEX.test(subImportId)) {
+										return new Response('导入列表不存在或已被删除', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+									}
+									const rawImportTxt = await env.KV.get(IMPORT_DATA_PREFIX + subImportId);
+									if (!rawImportTxt || !rawImportTxt.trim()) {
+										return new Response('导入列表不存在或已被删除', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+									}
+									完整优选列表 = rawImportTxt.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+								} else {
+									const rawAddTxt = isCustomSub ? await env.KV.get('ADD.txt') : null;
+									完整优选列表 = (isCustomSub && rawAddTxt && rawAddTxt.trim())
+										? await 整理成数组(rawAddTxt)
+										: (await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口))[0];
+								}
 								const 优选API = [], 优选IP = [], 其他节点 = [];
 								for (const 元素 of 完整优选列表) {
 									if (元素.toLowerCase().startsWith('sub://')) {
@@ -1019,18 +1211,6 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 									return `${协议类型}://00000000-0000-4000-8000-000000000000@${节点地址}:${节点端口}?security=tls&type=${传输协议 + ECHLINK参数}&${域名字段名}=example.com&fp=${config_JSON.Fingerprint}&sni=example.com&${路径字段名}=${encodeURIComponent(传输路径参数值) + TLS分片参数}&encryption=none&alpn=${encodeURIComponent(config_JSON.ALPN)}#${encodeURIComponent(节点备注)}`;
 								}
 							}).filter(item => item !== null).join('\n');
-						} else { // 订阅转换
-							const 订阅转换URL = `${config_JSON.订阅转换配置.SUBAPI}/sub?target=${订阅类型}&url=${encodeURIComponent(url.protocol + '//' + url.host + '/sub?target=mixed&token=' + 今日订阅转换后端专属TOKEN + '&cnIspCode=' + 识别运营商(request) + (url.searchParams.has('sub') && url.searchParams.get('sub') != '' ? `&sub=${url.searchParams.get('sub')}` : ''))}&config=${encodeURIComponent(config_JSON.订阅转换配置.SUBCONFIG)}&emoji=${config_JSON.订阅转换配置.SUBEMOJI}&list=${config_JSON.订阅转换配置.SUBLIST}&scv=${config_JSON.跳过证书验证}&xudp=${config_JSON.订阅转换配置.XUDP}&udp=${config_JSON.订阅转换配置.UDP}&tls13=${config_JSON.订阅转换配置.TLS13}&append_type=${config_JSON.订阅转换配置.APPEND_TYPE}&sort=${config_JSON.订阅转换配置.SORT}&expand=${config_JSON.订阅转换配置.EXPAND}`;
-							try {
-								const response = await fetch(订阅转换URL, { headers: { 'User-Agent': 'Subconverter for ' + 订阅类型 + ' edge' + 'tunnel (https://github.com/' + 特征码字典[1] + '/edge' + 'tunnel) Uid/0x' + 本机标识头 + ' Version/' + EDT_版本号 } });
-								if (response.ok) {
-									订阅内容 = await response.text();
-									if (url.searchParams.has('surge') || ua.includes('surge')) 订阅内容 = Surge订阅配置文件热补丁(订阅内容, url.protocol + '//' + url.host + '/sub?token=' + 订阅TOKEN + '&surge', config_JSON);
-								} else return new Response('订阅转换后端异常：' + response.statusText, { status: response.status });
-							} catch (error) {
-								return new Response('订阅转换后端异常：' + error.message, { status: 403 });
-							}
-						}
 
 						if (!ua.includes('subconverter') && 用户客户端请求订阅) {
 							const 打乱后HOSTS = [...config_JSON.HOSTS].sort(() => Math.random() - 0.5);
@@ -1057,14 +1237,6 @@ function generateRegionalNodes(regionCode, isp, currentHost, currentUUID) {
 						} else {
 							订阅内容 = generateClashYAML(normalizedLines);
 							responseHeaders["content-type"] = "application/x-yaml; charset=utf-8";
-						}
-
-						if (订阅类型 === 'singbox') {
-							订阅内容 = await Singbox订阅配置文件热补丁(订阅内容, config_JSON);
-							responseHeaders["content-type"] = 'application/json; charset=utf-8';
-						} else if (订阅类型 === 'clash') {
-							订阅内容 = Clash订阅配置文件热补丁(订阅内容, config_JSON);
-							responseHeaders["content-type"] = 'application/x-yaml; charset=utf-8';
 						}
 						return new Response(订阅内容, { status: 200, headers: responseHeaders });
 					}
@@ -3085,11 +3257,6 @@ function closeSocketQuietly(socket) {
 			socket.close();
 		}
 	} catch (error) { }
-}
-
-function formatIdentifier(arr, offset = 0) {
-	const hex = [...arr.slice(offset, offset + 16)].map(b => b.toString(16).padStart(2, '0')).join('');
-	return `${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}`;
 }
 
 async function WebSocket发送并等待(webSocket, payload) {
@@ -5392,522 +5559,6 @@ function log(...args) {
 	if (调试日志打印) console.log(...args);
 }
 
-function Clash订阅配置文件热补丁(Clash_原始订阅内容, config_JSON = {}) {
-	const uuid = config_JSON?.UUID || null;
-	const ECH启用 = Boolean(config_JSON?.ECH);
-	const HOSTS = Array.isArray(config_JSON?.HOSTS) ? [...config_JSON.HOSTS] : [];
-	const ECH_SNI = config_JSON?.ECHConfig?.SNI || null;
-	const ECH_DNS = config_JSON?.ECHConfig?.DNS;
-	const 需要处理ECH = Boolean(uuid && ECH启用);
-	const gRPCUserAgent = (typeof config_JSON?.gRPCUserAgent === 'string' && config_JSON.gRPCUserAgent.trim()) ? config_JSON.gRPCUserAgent.trim() : null;
-	const 需要处理gRPC = config_JSON?.传输协议 === "grpc" && Boolean(gRPCUserAgent);
-	const gRPCUserAgentYAML = gRPCUserAgent ? JSON.stringify(gRPCUserAgent) : null;
-	let clash_yaml = Clash_原始订阅内容.replace(/mode:\s*Rule\b/g, 'mode: rule');
-
-	const baseDnsBlock = `dns:
-  enable: true
-  default-nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-    - 114.114.114.114
-  use-hosts: true
-  nameserver:
-    - https://sm2.doh.pub/dns-query
-    - https://dns.alidns.com/dns-query
-  fallback:
-    - 8.8.4.4
-    - 208.67.220.220
-  fallback-filter:
-    geoip: true
-    geoip-code: CN
-    ipcidr:
-      - 240.0.0.0/4
-      - 127.0.0.1/32
-      - 0.0.0.0/32
-    domain:
-      - '+.google.com'
-      - '+.facebook.com'
-      - '+.youtube.com'
-`;
-
-	const 添加InlineGrpcUserAgent = (text) => text.replace(/grpc-opts:\s*\{([\s\S]*?)\}/i, (all, inner) => {
-		if (/grpc-user-agent\s*:/i.test(inner)) return all;
-		let content = inner.trim();
-		if (content.endsWith(',')) content = content.slice(0, -1).trim();
-		const patchedContent = content ? `${content}, grpc-user-agent: ${gRPCUserAgentYAML}` : `grpc-user-agent: ${gRPCUserAgentYAML}`;
-		return `grpc-opts: {${patchedContent}}`;
-	});
-	const 匹配到gRPC网络 = (text) => /(?:^|[,{])\s*network:\s*(?:"grpc"|'grpc'|grpc)(?=\s*(?:[,}\n#]|$))/mi.test(text);
-	const 获取代理类型 = (nodeText) => nodeText.match(/type:\s*(\w+)/)?.[1] || 'vl' + 'ess';
-	const 获取凭据值 = (nodeText, isFlowStyle) => {
-		const credentialField = 获取代理类型(nodeText) === 'trojan' ? 'password' : 'uuid';
-		const pattern = new RegExp(`${credentialField}:\\s*${isFlowStyle ? '([^,}\\n]+)' : '([^\\n]+)'}`);
-		return nodeText.match(pattern)?.[1]?.trim() || null;
-	};
-	const 插入NameserverPolicy = (yaml, hostsEntries) => {
-		if (/^\s{2}nameserver-policy:\s*(?:\n|$)/m.test(yaml)) {
-			return yaml.replace(/^(\s{2}nameserver-policy:\s*\n)/m, `$1${hostsEntries}\n`);
-		}
-		const lines = yaml.split('\n');
-		let dnsBlockEndIndex = -1;
-		let inDnsBlock = false;
-		for (let i = 0; i < lines.length; i++) {
-			const line = lines[i];
-			if (/^dns:\s*$/.test(line)) {
-				inDnsBlock = true;
-				continue;
-			}
-			if (inDnsBlock && /^[a-zA-Z]/.test(line)) {
-				dnsBlockEndIndex = i;
-				break;
-			}
-		}
-		const nameserverPolicyBlock = `  nameserver-policy:\n${hostsEntries}`;
-		if (dnsBlockEndIndex !== -1) lines.splice(dnsBlockEndIndex, 0, nameserverPolicyBlock);
-		else lines.push(nameserverPolicyBlock);
-		return lines.join('\n');
-	};
-	const 添加Flow格式gRPCUserAgent = (nodeText) => {
-		if (!匹配到gRPC网络(nodeText) || /grpc-user-agent\s*:/i.test(nodeText)) return nodeText;
-		if (/grpc-opts:\s*\{/i.test(nodeText)) return 添加InlineGrpcUserAgent(nodeText);
-		return nodeText.replace(/\}(\s*)$/, `, grpc-opts: {grpc-user-agent: ${gRPCUserAgentYAML}}}$1`);
-	};
-	const 添加Block格式gRPCUserAgent = (nodeLines, topLevelIndent) => {
-		const 顶级缩进 = ' '.repeat(topLevelIndent);
-		let grpcOptsIndex = -1;
-		for (let idx = 0; idx < nodeLines.length; idx++) {
-			const line = nodeLines[idx];
-			if (!line.trim()) continue;
-			const indent = line.search(/\S/);
-			if (indent !== topLevelIndent) continue;
-			if (/^\s*grpc-opts:\s*(?:#.*)?$/.test(line) || /^\s*grpc-opts:\s*\{.*\}\s*(?:#.*)?$/.test(line)) {
-				grpcOptsIndex = idx;
-				break;
-			}
-		}
-		if (grpcOptsIndex === -1) {
-			let insertIndex = -1;
-			for (let j = nodeLines.length - 1; j >= 0; j--) {
-				if (nodeLines[j].trim()) {
-					insertIndex = j;
-					break;
-				}
-			}
-			if (insertIndex >= 0) nodeLines.splice(insertIndex + 1, 0, `${顶级缩进}grpc-opts:`, `${顶级缩进}  grpc-user-agent: ${gRPCUserAgentYAML}`);
-			return nodeLines;
-		}
-		const grpcLine = nodeLines[grpcOptsIndex];
-		if (/^\s*grpc-opts:\s*\{.*\}\s*(?:#.*)?$/.test(grpcLine)) {
-			if (!/grpc-user-agent\s*:/i.test(grpcLine)) nodeLines[grpcOptsIndex] = 添加InlineGrpcUserAgent(grpcLine);
-			return nodeLines;
-		}
-		let blockEndIndex = nodeLines.length;
-		let 子级缩进 = topLevelIndent + 2;
-		let 已有gRPCUserAgent = false;
-		for (let idx = grpcOptsIndex + 1; idx < nodeLines.length; idx++) {
-			const line = nodeLines[idx];
-			const trimmed = line.trim();
-			if (!trimmed) continue;
-			const indent = line.search(/\S/);
-			if (indent <= topLevelIndent) {
-				blockEndIndex = idx;
-				break;
-			}
-			if (indent > topLevelIndent && 子级缩进 === topLevelIndent + 2) 子级缩进 = indent;
-			if (/^grpc-user-agent\s*:/.test(trimmed)) {
-				已有gRPCUserAgent = true;
-				break;
-			}
-		}
-		if (!已有gRPCUserAgent) nodeLines.splice(blockEndIndex, 0, `${' '.repeat(子级缩进)}grpc-user-agent: ${gRPCUserAgentYAML}`);
-		return nodeLines;
-	};
-	const 添加Block格式ECHOpts = (nodeLines, topLevelIndent) => {
-		let insertIndex = -1;
-		for (let j = nodeLines.length - 1; j >= 0; j--) {
-			if (nodeLines[j].trim()) {
-				insertIndex = j;
-				break;
-			}
-		}
-		if (insertIndex < 0) return nodeLines;
-		const indent = ' '.repeat(topLevelIndent);
-		const echOptsLines = [`${indent}ech-opts:`, `${indent}  enable: true`];
-		if (ECH_SNI) echOptsLines.push(`${indent}  query-server-name: ${ECH_SNI}`);
-		nodeLines.splice(insertIndex + 1, 0, ...echOptsLines);
-		return nodeLines;
-	};
-
-	if (!/^dns:\s*(?:\n|$)/m.test(clash_yaml)) clash_yaml = baseDnsBlock + clash_yaml;
-	if (ECH_SNI && !HOSTS.includes(ECH_SNI)) HOSTS.push(ECH_SNI);
-
-	if (ECH启用 && HOSTS.length > 0) {
-		const hostsEntries = HOSTS.map(host => `    "${host}": ${ECH_DNS ? ECH_DNS : ''}`).join('\n');
-		clash_yaml = 插入NameserverPolicy(clash_yaml, hostsEntries);
-	}
-
-	if (!需要处理ECH && !需要处理gRPC) return clash_yaml;
-
-	const lines = clash_yaml.split('\n');
-	const processedLines = [];
-	let i = 0;
-
-	while (i < lines.length) {
-		const line = lines[i];
-		const trimmedLine = line.trim();
-
-		if (trimmedLine.startsWith('- {')) {
-			let fullNode = line;
-			let braceCount = (line.match(/\{/g) || []).length - (line.match(/\}/g) || []).length;
-			while (braceCount > 0 && i + 1 < lines.length) {
-				i++;
-				fullNode += '\n' + lines[i];
-				braceCount += (lines[i].match(/\{/g) || []).length - (lines[i].match(/\}/g) || []).length;
-			}
-			if (需要处理gRPC) fullNode = 添加Flow格式gRPCUserAgent(fullNode);
-			if (需要处理ECH && 获取凭据值(fullNode, true) === uuid.trim()) {
-				fullNode = fullNode.replace(/\}(\s*)$/, `, ech-opts: {enable: true${ECH_SNI ? `, query-server-name: ${ECH_SNI}` : ''}}}$1`);
-			}
-			processedLines.push(fullNode);
-			i++;
-		} else if (trimmedLine.startsWith('- name:')) {
-			let nodeLines = [line];
-			let baseIndent = line.search(/\S/);
-			let topLevelIndent = baseIndent + 2;
-			i++;
-			while (i < lines.length) {
-				const nextLine = lines[i];
-				const nextTrimmed = nextLine.trim();
-				if (!nextTrimmed) {
-					nodeLines.push(nextLine);
-					i++;
-					break;
-				}
-				const nextIndent = nextLine.search(/\S/);
-				if (nextIndent <= baseIndent && nextTrimmed.startsWith('- ')) {
-					break;
-				}
-				if (nextIndent < baseIndent && nextTrimmed) {
-					break;
-				}
-				nodeLines.push(nextLine);
-				i++;
-			}
-			let nodeText = nodeLines.join('\n');
-			if (需要处理gRPC && 匹配到gRPC网络(nodeText)) {
-				nodeLines = 添加Block格式gRPCUserAgent(nodeLines, topLevelIndent);
-				nodeText = nodeLines.join('\n');
-			}
-			if (需要处理ECH && 获取凭据值(nodeText, false) === uuid.trim()) nodeLines = 添加Block格式ECHOpts(nodeLines, topLevelIndent);
-			processedLines.push(...nodeLines);
-		} else {
-			processedLines.push(line);
-			i++;
-		}
-	}
-
-	return processedLines.join('\n');
-}
-
-async function Singbox订阅配置文件热补丁(SingBox_原始订阅内容, config_JSON = {}) {
-	const uuid = config_JSON?.UUID || null;
-	const fingerprint = config_JSON?.Fingerprint || "chrome";
-	const ECH启用 = Boolean(config_JSON?.ECH);
-	const ECH_SNI = config_JSON?.ECHConfig?.SNI || "cloudflare-ech.com";
-	const sb_json_text = SingBox_原始订阅内容.replace('1.1.1.1', '8.8.8.8').replace('1.0.0.1', '8.8.4.4');
-	try {
-		const config = JSON.parse(sb_json_text);
-		const 数组化 = value => value === undefined || value === null ? [] : (Array.isArray(value) ? value : [value]);
-		const 确保Route = () => config.route = config.route && typeof config.route === 'object' ? config.route : {};
-		const 获取DNS规则服务器 = rule => rule && typeof rule === 'object' && !Array.isArray(rule) && typeof rule.server === 'string' ? rule.server : null;
-		const 添加规则集 = (type, code) => {
-			if (!code || typeof code !== 'string') return null;
-			const route = 确保Route(), tag = `${type}-${code}`, ruleSet = Array.isArray(route.rule_set) ? route.rule_set : 数组化(route.rule_set);
-			if (!ruleSet.some(item => item?.tag === tag)) {
-				const legacyOptions = type === 'geoip' ? route.geoip : route.geosite;
-				ruleSet.push({ tag, type: 'remote', format: 'binary', url: `https://raw.githubusercontent.com/SagerNet/sing-${type}/rule-set/${tag}.srs`, ...(legacyOptions?.download_detour ? { download_detour: legacyOptions.download_detour } : {}) });
-				config.experimental = config.experimental && typeof config.experimental === 'object' ? config.experimental : {};
-				config.experimental.cache_file = config.experimental.cache_file && typeof config.experimental.cache_file === 'object' ? config.experimental.cache_file : {};
-				config.experimental.cache_file.enabled ??= true;
-			}
-			route.rule_set = ruleSet;
-			return tag;
-		};
-
-		const 迁移规则集字段 = rule => {
-			if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return rule;
-			if (rule.type === 'logical' && Array.isArray(rule.rules)) {
-				rule.rules = rule.rules.map(迁移规则集字段);
-				return rule;
-			}
-			const tags = [];
-			for (const geoip of 数组化(rule.geoip)) {
-				if (typeof geoip !== 'string') continue;
-				if (geoip.toLowerCase() === 'private') rule.ip_is_private = true;
-				else tags.push(添加规则集('geoip', geoip));
-			}
-			for (const sourceGeoip of 数组化(rule.source_geoip)) {
-				if (typeof sourceGeoip !== 'string') continue;
-				tags.push(添加规则集('geoip', sourceGeoip));
-				rule.rule_set_ip_cidr_match_source = true;
-			}
-			for (const geosite of 数组化(rule.geosite)) if (typeof geosite === 'string') tags.push(添加规则集('geosite', geosite));
-			if (tags.length) rule.rule_set = [...new Set([...数组化(rule.rule_set), ...tags].filter(Boolean))];
-			delete rule.geoip;
-			delete rule.source_geoip;
-			delete rule.geosite;
-			return rule;
-		};
-
-		const 迁移DNS规则 = (rule, rcodeServerMap) => {
-			rule = 迁移规则集字段(rule);
-			if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return rule;
-			if (rule.type === 'logical' && Array.isArray(rule.rules)) {
-				rule.rules = rule.rules.map(childRule => 迁移DNS规则(childRule, rcodeServerMap));
-				return rule;
-			}
-			const serverTag = 获取DNS规则服务器(rule);
-			if (serverTag && rcodeServerMap.has(serverTag)) {
-				for (const key of ['server', 'strategy', 'disable_cache', 'rewrite_ttl', 'client_subnet', 'timeout']) delete rule[key];
-				rule.action = 'predefined';
-				rule.rcode = rcodeServerMap.get(serverTag);
-			} else if (serverTag && !rule.action) rule.action = 'route';
-			return rule;
-		};
-
-		if (Array.isArray(config.inbounds)) {
-			for (const inbound of config.inbounds) {
-				if (!inbound || typeof inbound !== 'object' || inbound.type !== 'tun') continue;
-				for (const migration of [
-					{ targetKey: 'address', sourceKeys: ['inet4_address', 'inet6_address'] },
-					{ targetKey: 'route_address', sourceKeys: ['inet4_route_address', 'inet6_route_address'] },
-					{ targetKey: 'route_exclude_address', sourceKeys: ['inet4_route_exclude_address', 'inet6_route_exclude_address'] }
-				]) {
-					const values = 数组化(inbound[migration.targetKey]);
-					for (const sourceKey of migration.sourceKeys) values.push(...数组化(inbound[sourceKey]));
-					if (values.length) inbound[migration.targetKey] = [...new Set(values)];
-					for (const sourceKey of migration.sourceKeys) delete inbound[sourceKey];
-				}
-				if (inbound.tag) {
-					const addedRules = [];
-					if (inbound.domain_strategy) addedRules.push({ inbound: inbound.tag, action: 'resolve', strategy: inbound.domain_strategy });
-					if (inbound.sniff) {
-						const sniffRule = { inbound: inbound.tag, action: 'sniff' };
-						if (inbound.sniff_timeout) sniffRule.timeout = inbound.sniff_timeout;
-						addedRules.push(sniffRule);
-					}
-					if (addedRules.length) {
-						const route = 确保Route();
-						route.rules = [...addedRules, ...数组化(route.rules)];
-					}
-				}
-				delete inbound.sniff;
-				delete inbound.sniff_timeout;
-				delete inbound.domain_strategy;
-			}
-		}
-
-		if (config?.route && typeof config.route === 'object' && Array.isArray(config.route.rules)) {
-			const 修补路由规则 = rule => {
-				rule = 迁移规则集字段(rule);
-				if (rule?.type === 'logical' && Array.isArray(rule.rules)) rule.rules = rule.rules.map(修补路由规则);
-				else if (rule && typeof rule === 'object' && !Array.isArray(rule) && rule.outbound && !rule.action) rule.action = 'route';
-				return rule;
-			};
-			config.route.rules = config.route.rules.map(修补路由规则);
-		}
-
-		const dns = config?.dns;
-		if (dns && typeof dns === 'object') {
-			const legacyFakeIP = dns.fakeip && typeof dns.fakeip === 'object' ? dns.fakeip : null;
-			const rcodeServerMap = new Map();
-			const DNS地址协议类型 = { 'tcp:': 'tcp', 'udp:': 'udp', 'tls:': 'tls', 'quic:': 'quic', 'https:': 'https', 'h3:': 'h3' };
-			const RCode映射 = { success: 'NOERROR', format_error: 'FORMERR', server_failure: 'SERVFAIL', name_error: 'NXDOMAIN', not_implemented: 'NOTIMP', refused: 'REFUSED' };
-			let hasFakeIPServer = false;
-
-			if (Array.isArray(dns.servers)) {
-				const migratedServers = [];
-				for (const originalServer of dns.servers) {
-					if (!originalServer || typeof originalServer !== 'object' || Array.isArray(originalServer)) {
-						migratedServers.push(originalServer);
-						continue;
-					}
-
-					const server = { ...originalServer };
-					let parsedAddress = null, parsedRCode = '', rawAddress = typeof server.address === 'string' ? server.address.trim() : '';
-					if (rawAddress) {
-						const lowerAddress = rawAddress.toLowerCase();
-						if (lowerAddress === 'fakeip') parsedAddress = { type: 'fakeip' };
-						else if (lowerAddress === 'local') parsedAddress = { type: 'local' };
-						else if (lowerAddress.startsWith('rcode://')) {
-							parsedAddress = { type: 'rcode' };
-							parsedRCode = rawAddress.slice('rcode://'.length).toLowerCase();
-						}
-						else if (lowerAddress.startsWith('dhcp://')) {
-							const dhcpInterface = rawAddress.slice('dhcp://'.length);
-							parsedAddress = dhcpInterface && dhcpInterface.toLowerCase() !== 'auto' ? { type: 'dhcp', interface: dhcpInterface } : { type: 'dhcp' };
-						} else {
-							try {
-								const addressURL = new URL(rawAddress);
-								const type = DNS地址协议类型[addressURL.protocol.toLowerCase()];
-								if (type) {
-									const parsedServer = addressURL.hostname?.startsWith('[') && addressURL.hostname.endsWith(']') ? addressURL.hostname.slice(1, -1) : addressURL.hostname;
-									parsedAddress = {
-										type,
-										server: parsedServer || addressURL.host || rawAddress,
-										...(addressURL.port ? { server_port: Number(addressURL.port) } : {}),
-										...((type === 'https' || type === 'h3') && addressURL.pathname && addressURL.pathname !== '/dns-query' ? { path: addressURL.pathname } : {})
-									};
-								}
-							} catch (_) { }
-							if (!parsedAddress) parsedAddress = { type: 'udp', server: rawAddress };
-						}
-					}
-
-					if (parsedAddress?.type === 'rcode') {
-						const rcode = RCode映射[parsedRCode] || 'NOERROR';
-						if (typeof server.tag === 'string' && server.tag) {
-							rcodeServerMap.set(server.tag, rcode);
-							rcodeServerMap.set(server.tag.startsWith('dns_') ? server.tag.slice(4) : `dns_${server.tag}`, rcode);
-						}
-						continue;
-					}
-
-					if (parsedAddress) {
-						delete server.address;
-						Object.assign(server, parsedAddress);
-					}
-					if (server.address_resolver !== undefined && server.domain_resolver === undefined) server.domain_resolver = server.address_resolver;
-					if (server.address_strategy !== undefined && server.domain_strategy === undefined) server.domain_strategy = server.address_strategy;
-					delete server.address_resolver;
-					delete server.address_strategy;
-					if (server.detour === 'DIRECT') delete server.detour;
-
-					if (server.type === 'fakeip') {
-						hasFakeIPServer = true;
-						if (legacyFakeIP) {
-							for (const key of ['inet4_range', 'inet6_range']) {
-								if (legacyFakeIP[key] !== undefined && server[key] === undefined) server[key] = legacyFakeIP[key];
-							}
-						}
-					}
-					migratedServers.push(server);
-				}
-				dns.servers = migratedServers;
-			}
-
-			if (legacyFakeIP && !hasFakeIPServer && legacyFakeIP.enabled !== false) {
-				const fakeIPServer = { type: 'fakeip', tag: 'fakeip' };
-				for (const rule of Array.isArray(dns.rules) ? dns.rules : []) {
-					const serverTag = 获取DNS规则服务器(rule);
-					if (serverTag && serverTag.toLowerCase().includes('fakeip')) {
-						fakeIPServer.tag = serverTag;
-						break;
-					}
-				}
-				for (const key of ['inet4_range', 'inet6_range']) {
-					if (legacyFakeIP[key] !== undefined) fakeIPServer[key] = legacyFakeIP[key];
-				}
-				if (Array.isArray(dns.servers)) dns.servers.push(fakeIPServer);
-				else dns.servers = [fakeIPServer];
-			}
-
-			if (Array.isArray(dns.rules)) {
-				const migratedRules = [];
-				for (const rule of dns.rules) {
-					const serverTag = 获取DNS规则服务器(rule);
-					const outbound = 数组化(rule?.outbound);
-					const DNS路由选项字段 = new Set(['outbound', 'server', 'action', 'strategy', 'disable_cache', 'rewrite_ttl', 'client_subnet', 'timeout']);
-					const isOutboundAnyDNSRule = rule && typeof rule === 'object' && !Array.isArray(rule) && rule.type !== 'logical'
-						&& serverTag && outbound.includes('any') && Object.keys(rule).every(key => DNS路由选项字段.has(key));
-					if (isOutboundAnyDNSRule) {
-						const route = 确保Route();
-						if (route.default_domain_resolver === undefined) {
-							const resolver = { server: serverTag };
-							for (const key of ['strategy', 'disable_cache', 'rewrite_ttl', 'client_subnet', 'timeout']) {
-								if (rule[key] !== undefined) resolver[key] = rule[key];
-							}
-							route.default_domain_resolver = Object.keys(resolver).length === 1 ? resolver.server : resolver;
-						}
-						continue;
-					}
-					migratedRules.push(迁移DNS规则(rule, rcodeServerMap));
-				}
-				dns.rules = migratedRules;
-			}
-
-			delete dns.fakeip;
-			delete dns.independent_cache;
-		}
-
-		if (config?.route && typeof config.route === 'object') {
-			delete config.route.geoip;
-			delete config.route.geosite;
-		}
-		if (config?.ntp?.detour === 'DIRECT') delete config.ntp.detour;
-
-		if (Array.isArray(config.outbounds)) {
-			const outboundTags = new Set(config.outbounds.map(outbound => outbound?.tag).filter(Boolean));
-			const 引用REJECT = value => value === 'REJECT' || (value && typeof value === 'object' && (Array.isArray(value) ? value.some(引用REJECT) : Object.values(value).some(引用REJECT)));
-			if (!outboundTags.has('REJECT') && 引用REJECT({ outbounds: config.outbounds, route: config.route })) config.outbounds.push({ type: 'block', tag: 'REJECT' });
-		}
-
-		// --- UUID 匹配节点的 TLS 热补丁 (utls & ech) ---
-		if (uuid) {
-			config.outbounds?.forEach(outbound => {
-				// 仅处理包含 uuid 或 password 且匹配的节点
-				if ((outbound.uuid && outbound.uuid === uuid) || (outbound.password && outbound.password === uuid)) {
-					// 确保 tls 对象存在
-					if (!outbound.tls) {
-						outbound.tls = { enabled: true };
-					}
-
-					// 添加/更新 utls 配置
-					if (fingerprint) {
-						outbound.tls.utls = {
-							enabled: true,
-							fingerprint: fingerprint
-						};
-					}
-
-					// 如果提供了 ech_config，添加/更新 ech 配置
-					if (ECH启用) {
-						outbound.tls.ech = {
-							enabled: true,
-							query_server_name: ECH_SNI,// 等待 1.13.0+ 版本上线
-							//config: `-----BEGIN ECH CONFIGS-----\n${ech_config}\n-----END ECH CONFIGS-----`
-						};
-					}
-				}
-			});
-		}
-
-		return JSON.stringify(config, null, 2);
-	} catch (e) {
-		console.error("Singbox热补丁执行失败:", e);
-		return JSON.stringify(JSON.parse(sb_json_text), null, 2);
-	}
-}
-
-function Surge订阅配置文件热补丁(content, url, config_JSON) {
-	const 每行内容 = content.includes('\r\n') ? content.split('\r\n') : content.split('\n');
-	const 完整节点路径 = config_JSON.随机路径 ? 随机路径(config_JSON.完整节点路径) : config_JSON.完整节点路径;
-	let 输出内容 = "";
-	for (let x of 每行内容) {
-		if (x.includes('= tro' + 'jan,') && !x.includes('ws=true') && !x.includes('ws-path=')) {
-			const host = x.split("sni=")[1].split(",")[0];
-			const 备改内容 = `sni=${host}, skip-cert-verify=${config_JSON.跳过证书验证}`;
-			const 正确内容 = `sni=${host}, skip-cert-verify=${config_JSON.跳过证书验证}, ws=true, ws-path=${完整节点路径.replace(/,/g, '%2C')}, ws-headers=Host:"${host}"`;
-			输出内容 += x.replace(new RegExp(备改内容, 'g'), 正确内容).replace("[", "").replace("]", "") + '\n';
-		} else {
-			输出内容 += x + '\n';
-		}
-	}
-
-	输出内容 = `#!MANAGED-CONFIG ${url} interval=${config_JSON.优选订阅生成.SUBUpdateTime * 60 * 60} strict=false` + 输出内容.substring(输出内容.indexOf('\n'));
-	return 输出内容;
-}
-
 async function 请求日志记录(env, request, 访问IP, 请求类型 = "Get_SUB", config_JSON, 是否写入KV日志 = true) {
 	try {
 		const 当前时间 = new Date();
@@ -6208,18 +5859,6 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 			SUBUpdateTime: 3, // 订阅更新时间（小时）
 			TOKEN: await MD5MD5(hostname + userID),
 		},
-		订阅转换配置: {
-			SUBAPI: `https://SUBAPI.${特征码字典[1]}ssss.net`,
-			SUBCONFIG: `https://raw.githubusercontent.com/${特征码字典[1]}/ACL4SSR/refs/heads/main/Clash/config/ACL4SSR_Online_Mini_MultiMode_CF.ini`,
-			SUBEMOJI: false,
-			SUBLIST: false, //仅输出节点信息
-			UDP: false, // 启用 UDP
-			XUDP: false, // 启用 XUDP
-			TLS13: false, // 启用 TLS 1.3
-			APPEND_TYPE: false, // 插入节点类型
-			SORT: false, // 基础节点排序
-			EXPAND: true, // 展开规则全文
-		},
 		反代: {
 			[_p]: "auto",
 			SOCKS5: {
@@ -6286,13 +5925,6 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 		config_JSON = 默认配置JSON;
 	}
 
-	if (!config_JSON.订阅转换配置.SUBLIST) config_JSON.订阅转换配置.SUBLIST = false;
-	if (!config_JSON.订阅转换配置.UDP) config_JSON.订阅转换配置.UDP = false;
-	if (!config_JSON.订阅转换配置.XUDP) config_JSON.订阅转换配置.XUDP = false;
-	if (!config_JSON.订阅转换配置.TLS13) config_JSON.订阅转换配置.TLS13 = false;
-	if (!config_JSON.订阅转换配置.APPEND_TYPE) config_JSON.订阅转换配置.APPEND_TYPE = false;
-	if (!config_JSON.订阅转换配置.SORT) config_JSON.订阅转换配置.SORT = false;
-	if (typeof config_JSON.订阅转换配置.EXPAND !== 'boolean') config_JSON.订阅转换配置.EXPAND = true;
 	if (!config_JSON.gRPCUserAgent) config_JSON.gRPCUserAgent = UA;
 	config_JSON.HOST = host;
 	if (!config_JSON.HOSTS) config_JSON.HOSTS = [hostname];
